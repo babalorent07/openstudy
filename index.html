@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Home — OpenStudy</title>
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/app.css">
+</head>
+<body>
+  <!-- WCAG 2.2 (2.4.1 Bypass Blocks): Skip link stays visually hidden until keyboard focus -->
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <div id="app-shell" class="app-shell" data-sidebar-collapsed="false">
+    <!-- Mobile backdrop for drawer navigation -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+    <aside id="app-sidebar" class="app-sidebar" aria-label="Main navigation">
+      <div class="sidebar-top">
+        <div class="sidebar-brand-row">
+          <a href="#home" id="brand-home-link" class="brand" aria-label="OpenStudy Home">
+            <span class="brand-badge" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path d="M12 4L3 8.5L12 13L21 8.5L12 4Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+                <path d="M7 11V16.2C7 17.7 9.2 19 12 19C14.8 19 17 17.7 17 16.2V11" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+                <path d="M21 9.5V15" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+              </svg>
+            </span>
+            <span class="brand-name sidebar-label">OpenStudy</span>
+          </a>
+
+          <button
+            type="button"
+            id="sidebar-collapse-btn"
+            class="icon-btn sidebar-collapse-btn"
+            aria-label="Collapse sidebar"
+            aria-expanded="true"
+            title="Toggle sidebar"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2.5" stroke="currentColor" stroke-width="1.8"></rect>
+              <path d="M9 4V20" stroke="currentColor" stroke-width="1.8"></path>
+              <path d="M15 9.5L12.5 12L15 14.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          id="ai-status-btn"
+          class="ai-status-pill"
+          data-connected="false"
+          aria-haspopup="dialog"
+        >
+          <span class="ai-pill-icon" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <path d="M13 2L4.5 13.5H11.5L10.5 22L19.5 10.5H12.5L13 2Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </span>
+          <span id="ai-status-text" class="sidebar-label">AI: Not connected</span>
+        </button>
+
+        <nav class="sidebar-nav" aria-label="Primary sections">
+          <button type="button" class="nav-item" data-nav="home" aria-current="page">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path d="M3 10.5L12 3.5L21 10.5V20C21 20.55 20.55 21 20 21H14.5V15C14.5 14.45 14.05 14 13.5 14H10.5C9.95 14 9.5 14.45 9.5 15V21H4C3.45 21 3 20.55 3 20V10.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+              </svg>
+            </span>
+            <span class="nav-text sidebar-label">Home</span>
+          </button>
+
+          <button type="button" class="nav-item" data-nav="create">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+              </svg>
+            </span>
+            <span class="nav-text sidebar-label">Create Test</span>
+          </button>
+
+          <button type="button" class="nav-item" data-nav="history">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path d="M3 12C3 7.03 7.03 3 12 3C16.97 3 21 7.03 21 12C21 16.97 16.97 21 12 21C8.82 21 6.02 19.35 4.42 16.85" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+                <path d="M3 7V12H8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+                <path d="M12 7.5V12L15 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+            </span>
+            <span class="nav-text sidebar-label">History</span>
+          </button>
+
+          <button type="button" class="nav-item" data-nav="stats">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path d="M4 20V14M10 20V6M16 20V11M22 20H2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+              </svg>
+            </span>
+            <span class="nav-text sidebar-label">Statistics</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <button
+          type="button"
+          id="sidebar-profile-btn"
+          class="profile-chip"
+          aria-haspopup="dialog"
+          title="Manage AI connection"
+        >
+          <span class="profile-avatar" aria-hidden="true">O</span>
+          <span class="profile-meta sidebar-label">
+            <span class="profile-name">Local Study</span>
+            <span id="sidebar-provider-label" class="profile-sub">Device-only mode</span>
+          </span>
+          <span class="profile-chevron sidebar-label" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <path d="M8 9L12 5L16 9M8 15L12 19L16 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="workspace-column">
+      <header class="mobile-header">
+        <button
+          type="button"
+          id="mobile-menu-btn"
+          class="icon-btn"
+          aria-label="Open navigation menu"
+          aria-controls="app-sidebar"
+          aria-expanded="false"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4 7H20M4 12H20M4 17H20" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+          </svg>
+        </button>
+
+        <span class="mobile-brand-title">OpenStudy</span>
+
+        <button
+          type="button"
+          id="mobile-ai-status-btn"
+          class="mobile-ai-pill"
+          data-connected="false"
+          aria-haspopup="dialog"
+        >
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="mobile-ai-status-text">AI: Off</span>
+        </button>
+      </header>
+
+      <main id="main-content" class="main-panel" tabindex="-1">
+        <div id="view-root" class="view-root"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- WCAG 2.2 (4.1.3 Status Messages): Polite and assertive live regions -->
+  <div id="sr-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <div id="sr-alert" class="visually-hidden" aria-live="assertive" aria-atomic="true"></div>
+
+  <!-- Connect AI Dialog -->
+  <dialog
+    id="ai-connect-dialog"
+    class="modal-dialog"
+    aria-labelledby="ai-dialog-title"
+    aria-describedby="ai-dialog-desc"
+  >
+    <form id="ai-connect-form" class="modal-form" method="dialog" novalidate>
+      <div class="modal-header">
+        <h2 id="ai-dialog-title" class="modal-title">Connect AI</h2>
+        <button
+          type="button"
+          id="ai-dialog-close"
+          class="icon-btn"
+          aria-label="Close Connect AI dialog"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+          </svg>
+        </button>
+      </div>
+
+      <p id="ai-dialog-desc" class="modal-desc">
+        Choose an AI service and paste your secret study key to create practice tests and check written answers.
+      </p>
+
+      <div class="field-group">
+        <label for="ai-provider-select" class="field-label">AI service</label>
+        <select id="ai-provider-select" name="provider" class="text-input">
+          <option value="gemini">Google Gemini (Recommended)</option>
+          <option value="openai">OpenAI</option>
+          <option value="compatible">Other compatible AI service</option>
+        </select>
+      </div>
+
+      <div class="field-group">
+        <label for="ai-key-input" class="field-label">Secret study key</label>
+        <div class="key-input-row">
+          <input
+            id="ai-key-input"
+            name="apiKey"
+            type="password"
+            class="text-input"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Paste your secret study key here"
+            aria-describedby="ai-form-error"
+          >
+          <button
+            type="button"
+            id="ai-key-toggle"
+            class="btn-secondary btn-compact"
+            aria-pressed="false"
+          >
+            Show
+          </button>
+        </div>
+      </div>
+
+      <div class="field-group" id="ai-compatible-url-notice" hidden>
+        <p class="field-hint">
+          For another compatible AI service, enter its web address inside Advanced options below.
+        </p>
+      </div>
+
+      <p id="ai-form-error" class="form-error" role="alert" hidden></p>
+
+      <details id="ai-advanced-details" class="advanced-details">
+        <summary class="advanced-summary">Advanced options</summary>
+        <div class="advanced-fields">
+          <div class="field-group">
+            <label for="ai-model-input" class="field-label">Model name</label>
+            <input
+              id="ai-model-input"
+              name="model"
+              type="text"
+              class="text-input"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="gemini-2.5-flash"
+            >
+          </div>
+
+          <div class="field-group" id="ai-baseurl-group">
+            <label for="ai-baseurl-input" class="field-label">Custom service web address</label>
+            <input
+              id="ai-baseurl-input"
+              name="baseUrl"
+              type="url"
+              class="text-input"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://api.groq.com/openai/v1/chat/completions"
+            >
+            <p class="field-hint">
+              Leave empty to use the standard web address for Google Gemini or OpenAI.
+            </p>
+          </div>
+        </div>
+      </details>
+
+      <div class="privacy-note">
+        <p>Your key and notes stay in this browser and are never sent to our servers.</p>
+        <p>Saved only on this device. Clear your key anytime if you share this computer.</p>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="ai-remove-btn" class="btn-danger-ghost" hidden>
+          Disconnect &amp; remove key
+        </button>
+        <div class="modal-actions-right">
+          <button type="button" id="ai-cancel-btn" class="btn-secondary">Cancel</button>
+          <button type="submit" id="ai-save-btn" class="btn-primary">Save &amp; Continue</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Plan Upcoming Exam Dialog -->
+  <dialog
+    id="plan-exam-dialog"
+    class="modal-dialog"
+    aria-labelledby="plan-dialog-title"
+    aria-describedby="plan-dialog-desc"
+  >
+    <form id="plan-exam-form" class="modal-form" method="dialog" novalidate>
+      <div class="modal-header">
+        <h2 id="plan-dialog-title" class="modal-title">Plan upcoming exam</h2>
+        <button
+          type="button"
+          id="plan-dialog-close"
+          class="icon-btn"
+          aria-label="Close Plan upcoming exam dialog"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+          </svg>
+        </button>
+      </div>
+
+      <p id="plan-dialog-desc" class="modal-desc">
+        Keep track of your next real exam date on your Home dashboard.
+      </p>
+
+      <div class="field-group">
+        <label for="plan-title-input" class="field-label">Subject or exam name</label>
+        <input
+          id="plan-title-input"
+          name="title"
+          type="text"
+          class="text-input"
+          maxlength="80"
+          placeholder="e.g. Biology Chapter 4"
+        >
+      </div>
+
+      <div class="field-group">
+        <label for="plan-date-input" class="field-label">Exam date</label>
+        <input
+          id="plan-date-input"
+          name="date"
+          type="date"
+          class="text-input"
+        >
+      </div>
+
+      <p id="plan-form-error" class="form-error" role="alert" hidden></p>
+
+      <div class="modal-actions">
+        <button type="button" id="plan-remove-btn" class="btn-danger-ghost" hidden>
+          Clear planned exam
+        </button>
+        <div class="modal-actions-right">
+          <button type="button" id="plan-cancel-btn" class="btn-secondary">Cancel</button>
+          <button type="submit" id="plan-save-btn" class="btn-primary">Save exam</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/prompts.js"></script>
+  <script defer src="js/ai-client.js"></script>
+  <script defer src="js/grader.js"></script>
+  <script defer src="js/motion.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
