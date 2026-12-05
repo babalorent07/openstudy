@@ -11,7 +11,14 @@
   var state = {
     view: 'home',
     notes: '',
-    config: { questionCount: 8, questionMix: 'mixed' },
+    config: {
+      questionCount: 10,
+      questionMix: 'mixed',
+      subject: '',
+      schoolLevel: '',
+      gradeLevel: '',
+      timerMinutes: null
+    },
     exam: null,
     answers: {},
     grades: {},
@@ -22,18 +29,42 @@
     recordedInHistory: false,
     viewingHistoryId: null,
     justGradedQuestionId: null,
+    timerEndsAt: null,
     busyMessage: '',
     errorBanner: null,
     pendingAction: null
   };
 
   var activeController = null;
+  var timerIntervalId = null;
 
   function abortActiveRequest() {
     if (activeController) {
       activeController.abort();
       activeController = null;
     }
+  }
+
+  function stopStudyTimer() {
+    if (timerIntervalId !== null) {
+      window.clearInterval(timerIntervalId);
+      timerIntervalId = null;
+    }
+  }
+
+  function startStudyTimerIfActive() {
+    stopStudyTimer();
+    if (state.view !== 'study' || typeof state.timerEndsAt !== 'number') return;
+    var tick = function () {
+      var rem = state.timerEndsAt - Date.now();
+      app.UI.updateStudyTimerDisplay(rem);
+      if (rem <= 0) {
+        stopStudyTimer();
+        app.UI.announce('Timer finished. Take your time or click Finish & See Results.', false);
+      }
+    };
+    tick();
+    timerIntervalId = window.setInterval(tick, 1000);
   }
 
   function persistActiveSession() {
@@ -50,7 +81,8 @@
       pastPrompts: state.pastPrompts,
       isReDrill: state.isReDrill,
       reDrillTopics: state.reDrillTopics,
-      recordedInHistory: state.recordedInHistory
+      recordedInHistory: state.recordedInHistory,
+      timerEndsAt: state.timerEndsAt
     });
   }
 
@@ -61,8 +93,9 @@
     var savedSession = app.Storage.getSession();
     return {
       aiConnected: Boolean(aiConfig && aiConfig.apiKey),
+      userName: meta.userName || '',
       history: history,
-      stats: app.Storage.computeStudyStats(history),
+      stats: app.Storage.computeStudyStats(history, meta.weeklyGoalTarget),
       plannedExam: meta.plannedExam,
       savedSession: savedSession
     };
@@ -73,23 +106,28 @@
 
     if (state.view === 'study' && state.exam) {
       app.UI.renderStudyView(state, viewHandlers);
-    } else if (state.view === 'results' && state.exam) {
-      var summary = app.Grader.summarizeResults(state.exam, state.grades);
-      app.UI.renderResultsView(state, summary, viewHandlers);
-    } else if (state.view === 'create') {
-      app.UI.renderCreateView({
-        notes: state.notes,
-        config: state.config,
-        savedSession: vm.savedSession,
-        busyMessage: state.busyMessage,
-        errorBanner: state.errorBanner
-      }, viewHandlers);
-    } else if (state.view === 'history') {
-      app.UI.renderHistoryView(vm, viewHandlers);
-    } else if (state.view === 'stats') {
-      app.UI.renderStatsView(vm, viewHandlers);
+      startStudyTimerIfActive();
     } else {
-      app.UI.renderHomeView(vm, viewHandlers);
+      stopStudyTimer();
+      if (state.view === 'results' && state.exam) {
+        var summary = app.Grader.summarizeResults(state.exam, state.grades);
+        app.UI.renderResultsView(state, summary, viewHandlers);
+      } else if (state.view === 'create') {
+        app.UI.renderCreateView({
+          aiConnected: vm.aiConnected,
+          notes: state.notes,
+          config: state.config,
+          savedSession: vm.savedSession,
+          busyMessage: state.busyMessage,
+          errorBanner: state.errorBanner
+        }, viewHandlers);
+      } else if (state.view === 'history') {
+        app.UI.renderHistoryView(vm, viewHandlers);
+      } else if (state.view === 'stats') {
+        app.UI.renderStatsView(vm, viewHandlers);
+      } else {
+        app.UI.renderHomeView(vm, viewHandlers);
+      }
     }
   }
 
@@ -105,16 +143,29 @@
     var notesText = (params && typeof params.notes === 'string' ? params.notes : state.notes).trim();
     if (!notesText || notesText.length < 30) {
       state.view = 'create';
-      state.errorBanner = { message: 'Paste at least a short paragraph of study notes before creating a test.' };
+      state.errorBanner = { message: 'Paste at least a short paragraph of study material before creating a test.' };
       render();
       app.UI.announce(state.errorBanner.message, true);
       return;
     }
 
-    var cfg = requireAIConfig('generateExam', {
-      notes: notesText,
+    var mergedConfig = app.Storage.normalizeConfig({
       questionCount: params && params.questionCount ? params.questionCount : state.config.questionCount,
       questionMix: params && params.questionMix ? params.questionMix : state.config.questionMix,
+      subject: params && params.subject !== undefined ? params.subject : state.config.subject,
+      schoolLevel: params && params.schoolLevel !== undefined ? params.schoolLevel : state.config.schoolLevel,
+      gradeLevel: params && params.gradeLevel !== undefined ? params.gradeLevel : state.config.gradeLevel,
+      timerMinutes: params && params.timerMinutes !== undefined ? params.timerMinutes : state.config.timerMinutes
+    });
+
+    var cfg = requireAIConfig('generateExam', {
+      notes: notesText,
+      questionCount: mergedConfig.questionCount,
+      questionMix: mergedConfig.questionMix,
+      subject: mergedConfig.subject,
+      schoolLevel: mergedConfig.schoolLevel,
+      gradeLevel: mergedConfig.gradeLevel,
+      timerMinutes: mergedConfig.timerMinutes,
       weakTopics: params && params.weakTopics ? params.weakTopics : [],
       pastPrompts: params && params.pastPrompts ? params.pastPrompts : []
     });
@@ -123,16 +174,15 @@
     abortActiveRequest();
     activeController = new AbortController();
 
-    var qCount = params && params.questionCount ? params.questionCount : state.config.questionCount;
-    var qMix = params && params.questionMix ? params.questionMix : state.config.questionMix;
     var weakTopics = params && Array.isArray(params.weakTopics) ? params.weakTopics : [];
     var pastPrompts = params && Array.isArray(params.pastPrompts) ? params.pastPrompts : [];
 
     state.view = 'create';
     state.notes = notesText;
+    state.config = mergedConfig;
     state.busyMessage = weakTopics.length > 0
       ? 'Writing fresh questions focused on: ' + weakTopics.join(', ') + '...'
-      : 'Reading your notes and writing practice questions...';
+      : 'Reading your study material and writing practice questions...';
     state.errorBanner = null;
     render();
     app.UI.announce(state.busyMessage, false);
@@ -140,8 +190,11 @@
     try {
       var prompts = app.Prompts.buildExamPrompts({
         notes: notesText,
-        questionCount: qCount,
-        questionMix: qMix,
+        questionCount: mergedConfig.questionCount,
+        questionMix: mergedConfig.questionMix,
+        subject: mergedConfig.subject,
+        schoolLevel: mergedConfig.schoolLevel,
+        gradeLevel: mergedConfig.gradeLevel,
         weakTopics: weakTopics,
         pastPrompts: pastPrompts
       });
@@ -168,6 +221,7 @@
       state.recordedInHistory = false;
       state.viewingHistoryId = null;
       state.justGradedQuestionId = null;
+      state.timerEndsAt = mergedConfig.timerMinutes ? Date.now() + mergedConfig.timerMinutes * 60000 : null;
       state.view = 'study';
       state.busyMessage = '';
       state.errorBanner = null;
@@ -256,7 +310,6 @@
   async function finalizeTestAndShowResults() {
     if (!state.exam) return;
 
-    // 1. Score any ungraded multiple-choice questions locally
     state.exam.questions.forEach(function (q) {
       if (q.type === 'multiple_choice' && !state.grades[q.id]) {
         var ans = state.answers[q.id] || {};
@@ -264,7 +317,6 @@
       }
     });
 
-    // 2. Score any ungraded written-answer questions (empty locally, non-empty via AI)
     var ungradedWritten = state.exam.questions.filter(function (q) {
       return q.type === 'short_answer' && !state.grades[q.id];
     });
@@ -285,6 +337,8 @@
       }
     }
 
+    stopStudyTimer();
+    state.timerEndsAt = null;
     state.busyMessage = '';
     state.errorBanner = null;
     state.view = 'results';
@@ -330,6 +384,7 @@
 
     onLoadSample: function () {
       state.notes = SAMPLE_NOTES;
+      if (!state.config.subject) state.config.subject = 'Biology';
       state.errorBanner = null;
       app.Storage.saveMeta({ notesDraft: SAMPLE_NOTES });
       render();
@@ -350,13 +405,21 @@
     onConfigChange: function (patch) {
       if (patch.questionCount) state.config.questionCount = patch.questionCount;
       if (patch.questionMix) state.config.questionMix = patch.questionMix;
+      if (patch.hasOwnProperty('subject')) state.config.subject = patch.subject;
+      if (patch.hasOwnProperty('schoolLevel')) state.config.schoolLevel = patch.schoolLevel;
+      if (patch.hasOwnProperty('gradeLevel')) state.config.gradeLevel = patch.gradeLevel;
+      if (patch.hasOwnProperty('timerMinutes')) state.config.timerMinutes = patch.timerMinutes;
     },
 
     onCreateTest: function () {
       runGenerateExam({
         notes: state.notes,
         questionCount: state.config.questionCount,
-        questionMix: state.config.questionMix
+        questionMix: state.config.questionMix,
+        subject: state.config.subject,
+        schoolLevel: state.config.schoolLevel,
+        gradeLevel: state.config.gradeLevel,
+        timerMinutes: state.config.timerMinutes
       });
     },
 
@@ -379,6 +442,7 @@
       state.isReDrill = Boolean(saved.isReDrill);
       state.reDrillTopics = saved.reDrillTopics || [];
       state.recordedInHistory = Boolean(saved.recordedInHistory);
+      state.timerEndsAt = typeof saved.timerEndsAt === 'number' ? saved.timerEndsAt : null;
       state.viewingHistoryId = null;
       state.justGradedQuestionId = null;
       state.errorBanner = null;
@@ -445,6 +509,10 @@
         notes: state.notes,
         questionCount: Math.min(state.config.questionCount, 8),
         questionMix: state.config.questionMix,
+        subject: state.config.subject,
+        schoolLevel: state.config.schoolLevel,
+        gradeLevel: state.config.gradeLevel,
+        timerMinutes: null,
         weakTopics: weakTopics,
         pastPrompts: state.pastPrompts
       });
@@ -462,6 +530,7 @@
       state.pastPrompts = found.pastPrompts || [];
       state.isReDrill = Boolean(found.isReDrill);
       state.viewingHistoryId = found.id;
+      state.timerEndsAt = null;
       state.errorBanner = null;
       state.view = 'results';
       render();
@@ -479,6 +548,10 @@
         notes: found.notes,
         questionCount: 5,
         questionMix: found.config ? found.config.questionMix : 'mixed',
+        subject: found.config ? found.config.subject : '',
+        schoolLevel: found.config ? found.config.schoolLevel : '',
+        gradeLevel: found.config ? found.config.gradeLevel : '',
+        timerMinutes: null,
         weakTopics: weakTopics,
         pastPrompts: found.pastPrompts || []
       });
@@ -509,6 +582,15 @@
       },
       onOpenConnectAI: function (triggerEl) {
         app.UI.openAIConnectModal({ config: app.Storage.getAIConfig(), focusTrigger: triggerEl });
+      },
+      onOpenProfile: function (triggerEl) {
+        app.UI.openProfileModal({ meta: app.Storage.getMeta(), focusTrigger: triggerEl });
+      },
+      onSaveProfile: function (patch) {
+        var nextMeta = app.Storage.saveMeta({ userName: patch.userName || '' });
+        app.UI.updateProfileDisplay(nextMeta);
+        app.UI.closeProfileModal();
+        render();
       },
       onSaveAIConfig: function (cfg) {
         var saved = app.Storage.saveAIConfig(cfg);
@@ -556,6 +638,7 @@
     });
 
     app.UI.setSidebarCollapsed(meta.sidebarCollapsed);
+    app.UI.updateProfileDisplay(meta);
     app.UI.updateAIStatus(app.Storage.getAIConfig());
     render();
   });

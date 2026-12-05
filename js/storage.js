@@ -6,7 +6,7 @@
   var HISTORY_KEY = 'openstudy_history_v1';
   var META_KEY = 'openstudy_meta_v1';
   var MAX_HISTORY_ITEMS = 30;
-  var WEEKLY_GOAL_TARGET = 5;
+  var DEFAULT_WEEKLY_GOAL = 5;
 
   var PROVIDER_DEFAULTS = {
     gemini: {
@@ -82,11 +82,23 @@
   function clearAIConfig() { safeRemove(AI_CONFIG_KEY); }
 
   function normalizeConfig(cfg) {
-    var count = cfg && (cfg.questionCount === 5 || cfg.questionCount === 8 || cfg.questionCount === 12) ? cfg.questionCount : 8;
+    var allowedCounts = [5, 8, 10, 12, 15];
+    var count = cfg && allowedCounts.indexOf(Number(cfg.questionCount)) !== -1
+      ? Number(cfg.questionCount)
+      : 10;
     var mix = cfg && (cfg.questionMix === 'mixed' || cfg.questionMix === 'multiple_choice' || cfg.questionMix === 'short_answer')
       ? cfg.questionMix
       : 'mixed';
-    return { questionCount: count, questionMix: mix };
+    var timerRaw = cfg && cfg.timerMinutes ? Number(cfg.timerMinutes) : 0;
+    var timerMinutes = Number.isFinite(timerRaw) && timerRaw >= 1 && timerRaw <= 240 ? Math.round(timerRaw) : null;
+    return {
+      questionCount: count,
+      questionMix: mix,
+      subject: cfg && typeof cfg.subject === 'string' ? cfg.subject.trim().slice(0, 80) : '',
+      schoolLevel: cfg && typeof cfg.schoolLevel === 'string' ? cfg.schoolLevel.trim() : '',
+      gradeLevel: cfg && typeof cfg.gradeLevel === 'string' ? cfg.gradeLevel.trim() : '',
+      timerMinutes: timerMinutes
+    };
   }
 
   function getSession() {
@@ -112,7 +124,8 @@
         pastPrompts: Array.isArray(parsed.pastPrompts) ? parsed.pastPrompts : [],
         isReDrill: Boolean(parsed.isReDrill),
         reDrillTopics: Array.isArray(parsed.reDrillTopics) ? parsed.reDrillTopics : [],
-        recordedInHistory: Boolean(parsed.recordedInHistory)
+        recordedInHistory: Boolean(parsed.recordedInHistory),
+        timerEndsAt: typeof parsed.timerEndsAt === 'number' ? parsed.timerEndsAt : null
       };
     } catch (_err) { safeRemove(SESSION_KEY); return null; }
   }
@@ -132,7 +145,8 @@
       pastPrompts: Array.isArray(session.pastPrompts) ? session.pastPrompts.slice(-40) : [],
       isReDrill: Boolean(session.isReDrill),
       reDrillTopics: Array.isArray(session.reDrillTopics) ? session.reDrillTopics : [],
-      recordedInHistory: Boolean(session.recordedInHistory)
+      recordedInHistory: Boolean(session.recordedInHistory),
+      timerEndsAt: typeof session.timerEndsAt === 'number' ? session.timerEndsAt : null
     }));
   }
 
@@ -180,7 +194,13 @@
 
   function getMeta() {
     var raw = safeRead(META_KEY);
-    var fallback = { plannedExam: null, sidebarCollapsed: false, notesDraft: '' };
+    var fallback = {
+      plannedExam: null,
+      sidebarCollapsed: false,
+      notesDraft: '',
+      userName: '',
+      weeklyGoalTarget: DEFAULT_WEEKLY_GOAL
+    };
     if (!raw) return fallback;
     try {
       var parsed = JSON.parse(raw);
@@ -190,20 +210,28 @@
         typeof parsed.plannedExam.date === 'string' && parsed.plannedExam.date.trim()
         ? { title: parsed.plannedExam.title.trim(), date: parsed.plannedExam.date.trim() }
         : null;
+      var goalNum = Number(parsed.weeklyGoalTarget);
+      var goal = Number.isFinite(goalNum) && goalNum >= 1 && goalNum <= 20 ? Math.round(goalNum) : DEFAULT_WEEKLY_GOAL;
       return {
         plannedExam: planned,
         sidebarCollapsed: Boolean(parsed.sidebarCollapsed),
-        notesDraft: typeof parsed.notesDraft === 'string' ? parsed.notesDraft : ''
+        notesDraft: typeof parsed.notesDraft === 'string' ? parsed.notesDraft : '',
+        userName: typeof parsed.userName === 'string' ? parsed.userName.trim().slice(0, 40) : '',
+        weeklyGoalTarget: goal
       };
     } catch (_err) { return fallback; }
   }
 
   function saveMeta(patch) {
     var current = getMeta();
+    var goalNum = patch.hasOwnProperty('weeklyGoalTarget') ? Number(patch.weeklyGoalTarget) : current.weeklyGoalTarget;
+    var goal = Number.isFinite(goalNum) && goalNum >= 1 && goalNum <= 20 ? Math.round(goalNum) : current.weeklyGoalTarget;
     var next = {
       plannedExam: patch.hasOwnProperty('plannedExam') ? patch.plannedExam : current.plannedExam,
       sidebarCollapsed: patch.hasOwnProperty('sidebarCollapsed') ? Boolean(patch.sidebarCollapsed) : current.sidebarCollapsed,
-      notesDraft: patch.hasOwnProperty('notesDraft') ? String(patch.notesDraft || '') : current.notesDraft
+      notesDraft: patch.hasOwnProperty('notesDraft') ? String(patch.notesDraft || '') : current.notesDraft,
+      userName: patch.hasOwnProperty('userName') ? String(patch.userName || '').trim().slice(0, 40) : current.userName,
+      weeklyGoalTarget: goal
     };
     safeWrite(META_KEY, JSON.stringify(next));
     return next;
@@ -219,14 +247,17 @@
 
   function getStartOfCurrentWeekMs() {
     var now = new Date();
-    var dayOfWeek = now.getDay(); // 0=Sun, 1=Mon
+    var dayOfWeek = now.getDay();
     var diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
     var monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMonday, 0, 0, 0, 0);
     return monday.getTime();
   }
 
-  function computeStudyStats(historyList) {
+  function computeStudyStats(historyList, weeklyGoalTarget) {
     var list = Array.isArray(historyList) ? historyList : [];
+    var target = Number.isFinite(Number(weeklyGoalTarget)) && Number(weeklyGoalTarget) >= 1
+      ? Math.round(Number(weeklyGoalTarget))
+      : DEFAULT_WEEKLY_GOAL;
     var totalTests = list.length;
     var totalPct = 0;
     var weekStart = getStartOfCurrentWeekMs();
@@ -248,23 +279,29 @@
       }
     });
 
-    // Latest completed test weak topics for Today's Focus recommendation
     if (list.length > 0 && list[0].summary && Array.isArray(list[0].summary.weakTopics)) {
       list[0].summary.weakTopics.forEach(function (w) {
         if (w && w.topicTag) weakTopicSet[w.topicTag] = true;
       });
     }
 
-    // Calculate consecutive study day streak (anchored on today or yesterday)
     var streakDays = 0;
     var today = new Date();
-    var cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    var todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    var cursor = new Date(todayMidnight.getTime());
     if (!daySet[toLocalDayKey(cursor.getTime())]) {
       cursor.setDate(cursor.getDate() - 1);
     }
     while (daySet[toLocalDayKey(cursor.getTime())]) {
       streakDays++;
       cursor.setDate(cursor.getDate() - 1);
+    }
+
+    var daysSinceLastPractice = null;
+    if (list.length > 0 && typeof list[0].completedAt === 'number') {
+      var lastDate = new Date(list[0].completedAt);
+      var lastMidnight = new Date(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate());
+      daysSinceLastPractice = Math.max(0, Math.round((todayMidnight.getTime() - lastMidnight.getTime()) / 86400000));
     }
 
     var topSubject = null;
@@ -277,14 +314,15 @@
     });
 
     var averageScore = totalTests > 0 ? Math.round(totalPct / totalTests) : 0;
-    var weeklyGoalPct = Math.min(100, Math.round((weeklyCount / WEEKLY_GOAL_TARGET) * 100));
+    var weeklyGoalPct = Math.min(100, Math.round((weeklyCount / target) * 100));
 
     return {
       totalTests: totalTests,
       averageScore: averageScore,
       streakDays: streakDays,
+      daysSinceLastPractice: daysSinceLastPractice,
       weeklyCount: weeklyCount,
-      weeklyTarget: WEEKLY_GOAL_TARGET,
+      weeklyTarget: target,
       weeklyGoalPct: weeklyGoalPct,
       topSubject: topSubject,
       latestWeakTopics: Object.keys(weakTopicSet)
@@ -293,10 +331,11 @@
 
   app.Storage = {
     PROVIDER_DEFAULTS: PROVIDER_DEFAULTS,
-    WEEKLY_GOAL_TARGET: WEEKLY_GOAL_TARGET,
+    DEFAULT_WEEKLY_GOAL: DEFAULT_WEEKLY_GOAL,
     getAIConfig: getAIConfig,
     saveAIConfig: saveAIConfig,
     clearAIConfig: clearAIConfig,
+    normalizeConfig: normalizeConfig,
     getSession: getSession,
     saveSession: saveSession,
     clearSession: clearSession,

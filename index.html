@@ -107,11 +107,11 @@
           id="sidebar-profile-btn"
           class="profile-chip"
           aria-haspopup="dialog"
-          title="Manage AI connection"
+          title="Personalize profile & settings"
         >
-          <span class="profile-avatar" aria-hidden="true">O</span>
+          <span id="sidebar-avatar-letter" class="profile-avatar" aria-hidden="true">O</span>
           <span class="profile-meta sidebar-label">
-            <span class="profile-name">Local Study</span>
+            <span id="sidebar-profile-name" class="profile-name">Local Study</span>
             <span id="sidebar-provider-label" class="profile-sub">Device-only mode</span>
           </span>
           <span class="profile-chevron sidebar-label" aria-hidden="true">
@@ -337,6 +337,56 @@
         <div class="modal-actions-right">
           <button type="button" id="plan-cancel-btn" class="btn-secondary">Cancel</button>
           <button type="submit" id="plan-save-btn" class="btn-primary">Save exam</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Local Profile Dialog -->
+  <dialog
+    id="profile-dialog"
+    class="modal-dialog"
+    aria-labelledby="profile-dialog-title"
+    aria-describedby="profile-dialog-desc"
+  >
+    <form id="profile-form" class="modal-form" method="dialog" novalidate>
+      <div class="modal-header">
+        <h2 id="profile-dialog-title" class="modal-title">Personalize OpenStudy</h2>
+        <button
+          type="button"
+          id="profile-dialog-close"
+          class="icon-btn"
+          aria-label="Close Personalize OpenStudy dialog"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+          </svg>
+        </button>
+      </div>
+
+      <p id="profile-dialog-desc" class="modal-desc">
+        Add your first name for the Home greeting. Saved only on this device.
+      </p>
+
+      <div class="field-group">
+        <label for="profile-name-input" class="field-label">Your name (optional)</label>
+        <input
+          id="profile-name-input"
+          name="displayName"
+          type="text"
+          class="text-input"
+          maxlength="40"
+          placeholder="e.g. Lorent"
+        >
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="profile-ai-btn" class="btn-secondary">
+          AI settings
+        </button>
+        <div class="modal-actions-right">
+          <button type="button" id="profile-cancel-btn" class="btn-secondary">Cancel</button>
+          <button type="submit" id="profile-save-btn" class="btn-primary">Save</button>
         </div>
       </div>
     </form>

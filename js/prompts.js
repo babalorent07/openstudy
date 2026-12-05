@@ -10,8 +10,11 @@
 
   function buildExamPrompts(options) {
     var notes = options.notes;
-    var questionCount = options.questionCount || 8;
+    var questionCount = options.questionCount || 10;
     var questionMix = options.questionMix || 'mixed';
+    var subject = typeof options.subject === 'string' ? options.subject.trim() : '';
+    var schoolLevel = typeof options.schoolLevel === 'string' ? options.schoolLevel.trim() : '';
+    var gradeLevel = typeof options.gradeLevel === 'string' ? options.gradeLevel.trim() : '';
     var weakTopics = Array.isArray(options.weakTopics) ? options.weakTopics : [];
     var pastPrompts = Array.isArray(options.pastPrompts) ? options.pastPrompts.filter(Boolean).slice(-25) : [];
     var counts = computeTypeDistribution(questionCount, questionMix);
@@ -31,6 +34,13 @@
         ? 'Generate exactly ' + questionCount + ' short_answer questions.'
         : 'Generate exactly ' + questionCount + ' questions total: ' + counts.multipleChoice + ' multiple_choice and ' + counts.shortAnswer + ' short_answer.';
 
+    var contextLines = [];
+    if (subject) contextLines.push('- Subject label: ' + subject);
+    if (schoolLevel) contextLines.push('- School level: ' + schoolLevel + (gradeLevel ? ' (' + gradeLevel + ')' : ''));
+    var contextBlock = contextLines.length > 0
+      ? '\nOPTIONAL CONTEXT (use only for examTitle and question phrasing difficulty, NEVER introduce facts outside <study_notes>):\n' + contextLines.join('\n')
+      : '';
+
     var focusBlock = weakTopics.length > 0
       ? '\nWEAK-TOPIC RE-DRILL FOCUS:\n- Focus 100% of questions on: ' + weakTopics.join(', ')
       : '';
@@ -42,6 +52,7 @@
 
     var userPrompt = [
       mixInstruction,
+      contextBlock,
       focusBlock,
       avoidBlock,
       '',

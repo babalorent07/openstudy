@@ -2,31 +2,40 @@
   'use strict';
 
   /**
-   * OpenStudy Motion Engine — Motion-Design Skill Architecture (Corporate Archetype)
+   * OpenStudy Motion Engine — LottieFiles Motion-Design Skill (Corporate Archetype)
    *
    * Three Pillars:
-   * - Emotional Intent: Calm focus, trustworthy responsiveness, clear hierarchy.
-   * - Visual Narrative: Setup -> Action -> Resolution (surface settles smoothly without bounce distraction).
-   * - Motion Craft: Primary (position/scale), Secondary (elevation/opacity), Ambient (progress bar/pulse).
+   * - Emotional Intent: Calm focus, tactile confidence, subtle spatial lift on clickables.
+   * - Visual Narrative: Setup -> Action -> Resolution (gentle 1.5-2px lift on hover, micro-press, spring settle).
+   * - Motion Craft: Primary (position/scale), Secondary (elevation shadow & arrow nudge), Ambient (progress & pulse).
    *
-   * Physics calibration matches Framer Motion spring { stiffness: 300, damping: 20 }
-   * using damped harmonic oscillator keyframes on GPU-composited transform/opacity.
+   * Physics: Damped spring calibrated to { stiffness: 300, damping: 20, mass: 1 }
+   * using GPU-composited transform & opacity keyframes.
    */
 
   var CORP_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
   var ENTER_EASE = 'cubic-bezier(0.05, 0.7, 0.1, 1)';
   var SHAKE_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)';
 
+  var INTERACTIVE_SELECTOR = [
+    '.btn-primary',
+    '.btn-secondary',
+    '.quick-card',
+    '.activity-card',
+    '.history-item-card',
+    '.add-material-btn',
+    '.mc-option-label',
+    '.q-dot',
+    '.nav-item',
+    '.ai-status-pill',
+    '.profile-chip'
+  ].join(',');
+
   function prefersReducedMotion() {
     return typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
-  /**
-   * Analytically samples a damped spring (stiffness=300, damping=20, mass=1)
-   * into normalized keyframe progress values (0 -> 1 with slight ~3% settle)
-   * matching Corporate overshoot constraints.
-   */
   function sampleSpringProgress(steps, stiffness, damping) {
     var k = stiffness || 300;
     var c = damping || 20;
@@ -54,7 +63,7 @@
 
   /**
    * Emotional Intent: Calm spatial continuity when switching workspace views.
-   * Easing Family: Enter decelerate (cubic-bezier(0.05, 0.7, 0.1, 1)), 280ms.
+   * Easing Family: Enter decelerate (cubic-bezier(0.05, 0.7, 0.1, 1)), 260ms.
    */
   function animateViewEnter(container) {
     if (!canAnimate(container)) return;
@@ -68,8 +77,8 @@
   }
 
   /**
-   * Emotional Intent: Ordered clarity across dashboard KPI / activity cards.
-   * Choreography: 45ms stagger per item, capped at 270ms total (<500ms budget) & <=14px distance (1/3 rule).
+   * Emotional Intent: Ordered clarity across dashboard KPI & quick-action cards.
+   * Choreography: 45ms stagger capped under 300ms (<500ms budget), <=14px vertical travel (1/3 rule).
    * Easing Family: Spring physics (stiffness: 300, damping: 20).
    */
   function animateStaggerCards(nodes) {
@@ -88,7 +97,7 @@
         };
       });
       node.animate(frames, {
-        duration: 360,
+        duration: 340,
         delay: delay,
         easing: 'linear',
         fill: 'backwards'
@@ -97,7 +106,7 @@
   }
 
   /**
-   * Emotional Intent: Immediate visual confirmation upon answer check.
+   * Emotional Intent: Immediate, reassuring confirmation upon checking an answer.
    * Easing Family: Spring physics (stiffness: 300, damping: 20), 340ms.
    */
   function animateFeedbackPop(el) {
@@ -135,7 +144,7 @@
   }
 
   /**
-   * Emotional Intent: Firm, non-bouncy alert when form validation fails.
+   * Emotional Intent: Firm, non-bouncy alert when validation fails.
    * Easing Family: Corporate error shake (2 oscillations, +-10px), 320ms.
    */
   function animateErrorShake(el) {
@@ -153,6 +162,45 @@
     );
   }
 
+  /**
+   * Emotional Intent: Tactile press anticipation & spring release on all clickables.
+   * Easing Family: Press <150ms (ease-out), Release 260ms damped spring (stiffness: 300, damping: 20).
+   */
+  function attachInteractivePhysics(rootEl) {
+    if (!rootEl || rootEl.dataset.motionBound === 'true') return;
+    rootEl.dataset.motionBound = 'true';
+    var pressedTarget = null;
+
+    rootEl.addEventListener('pointerdown', function (e) {
+      if (prefersReducedMotion()) return;
+      var target = e.target && e.target.closest ? e.target.closest(INTERACTIVE_SELECTOR) : null;
+      if (!target || target.disabled || !canAnimate(target)) return;
+      pressedTarget = target;
+      target.animate(
+        [
+          { transform: 'translate3d(0, -1px, 0) scale(1)' },
+          { transform: 'translate3d(0, 0, 0) scale(0.985)' }
+        ],
+        { duration: 110, easing: CORP_EASE, fill: 'forwards' }
+      );
+    });
+
+    function releasePressed() {
+      if (!pressedTarget) return;
+      var target = pressedTarget;
+      pressedTarget = null;
+      if (!canAnimate(target)) return;
+      var frames = SPRING_300_20.map(function (p) {
+        var s = 0.985 + p * 0.015;
+        return { transform: 'translate3d(0, 0, 0) scale(' + s.toFixed(4) + ')' };
+      });
+      target.animate(frames, { duration: 240, easing: 'linear' });
+    }
+
+    rootEl.addEventListener('pointerup', releasePressed);
+    rootEl.addEventListener('pointercancel', releasePressed);
+  }
+
   app.Motion = {
     CORP_EASE: CORP_EASE,
     ENTER_EASE: ENTER_EASE,
@@ -160,6 +208,7 @@
     animateStaggerCards: animateStaggerCards,
     animateFeedbackPop: animateFeedbackPop,
     animateProgressFill: animateProgressFill,
-    animateErrorShake: animateErrorShake
+    animateErrorShake: animateErrorShake,
+    attachInteractivePhysics: attachInteractivePhysics
   };
 })(window.StudyApp = window.StudyApp || {});
