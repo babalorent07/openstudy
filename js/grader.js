@@ -31,7 +31,9 @@
         score: Math.round(score * 100) / 100,
         matchedPoints: Array.isArray(raw.matchedPoints) ? raw.matchedPoints.filter(function (s) { return typeof s === 'string' && s.trim(); }) : [],
         missingPoints: Array.isArray(raw.missingPoints) ? raw.missingPoints.filter(function (s) { return typeof s === 'string' && s.trim(); }) : [],
-        feedback: typeof raw.feedback === 'string' && raw.feedback.trim() ? raw.feedback.trim() : 'Review the model answer and note excerpt below.',
+        feedback: typeof raw.feedback === 'string' && raw.feedback.trim()
+          ? raw.feedback.trim()
+          : (app.I18n ? app.I18n.t('grader.fallbackFeedback') : 'Review the model answer and note excerpt below.'),
         correctedAnswer: typeof raw.correctedAnswer === 'string' ? raw.correctedAnswer.trim() : ''
       }
     };

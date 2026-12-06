@@ -129,18 +129,22 @@
     }
   }
 
+  function tr(key, fallback) {
+    return app.I18n && typeof app.I18n.t === 'function' ? app.I18n.t(key) : fallback;
+  }
+
   function mapHttpError(status, bodyText) {
     var lower = (bodyText || '').toLowerCase();
     if (status === 401 || status === 403 || lower.indexOf('api_key_invalid') !== -1 || lower.indexOf('invalid api key') !== -1) {
-      return new StudyAIError('auth', "That secret study key wasn't accepted. Check for extra spaces or paste a fresh key.", true);
+      return new StudyAIError('auth', tr('err.authRejected', "That secret study key wasn't accepted. Check for extra spaces or paste a fresh key."), true);
     }
     if (status === 429) {
-      return new StudyAIError('rate_limit', 'The AI service is busy right now. Wait 30 seconds and try again.', true);
+      return new StudyAIError('rate_limit', tr('err.rateLimit', 'The AI service is busy right now. Wait 30 seconds and try again.'), true);
     }
     if (status === 404) {
-      return new StudyAIError('config', 'The selected AI model or web address was not found. Check Advanced options.', true);
+      return new StudyAIError('config', tr('err.configNotFound', 'The selected AI model or web address was not found. Check Advanced options.'), true);
     }
-    return new StudyAIError('network', "Couldn't reach the AI service right now. Check your internet connection or settings.", true);
+    return new StudyAIError('network', tr('err.network', "Couldn't reach the AI service right now. Check your internet connection or settings."), true);
   }
 
   function extractTextFromProviderJson(provider, json) {
@@ -173,7 +177,7 @@
     if (signal) {
       if (signal.aborted) {
         window.clearTimeout(timer);
-        throw new StudyAIError('aborted', 'Request cancelled.', true);
+        throw new StudyAIError('aborted', tr('err.aborted', 'Request cancelled.'), true);
       }
       signal.addEventListener('abort', onExternalAbort, { once: true });
     }
@@ -183,7 +187,7 @@
       if (config.provider === 'gemini') {
         var geminiBase = (config.baseUrl || app.Storage.PROVIDER_DEFAULTS.gemini.defaultBaseUrl).replace(/\/+$/, '');
         if (!isValidHttpUrl(geminiBase)) {
-          throw new StudyAIError('config', 'Check the custom service web address in AI settings.', true);
+          throw new StudyAIError('config', tr('err.badUrl', 'Check the custom service web address in AI settings.'), true);
         }
         req = {
           url: geminiBase + '/' + encodeURIComponent(config.model || 'gemini-2.5-flash') + ':generateContent',
@@ -203,7 +207,7 @@
           : config.baseUrl;
         openAIBase = (openAIBase || '').replace(/\/+$/, '');
         if (!isValidHttpUrl(openAIBase)) {
-          throw new StudyAIError('config', 'Add a valid web address for your compatible AI service in Advanced options.', true);
+          throw new StudyAIError('config', tr('err.needCompatUrl', 'Add a valid web address for your compatible AI service in Advanced options.'), true);
         }
         req = {
           url: openAIBase,
@@ -228,9 +232,9 @@
       try {
         res = await window.fetch(req.url, req.init);
       } catch (fetchErr) {
-        if (signal && signal.aborted) throw new StudyAIError('aborted', 'Request cancelled.', true);
-        if (timedOut) throw new StudyAIError('timeout', 'The AI took too long to reply. Please try again.', true);
-        throw new StudyAIError('network', "Couldn't reach the AI service. Check your internet connection or service address.", true);
+        if (signal && signal.aborted) throw new StudyAIError('aborted', tr('err.aborted', 'Request cancelled.'), true);
+        if (timedOut) throw new StudyAIError('timeout', tr('err.timeout', 'The AI took too long to reply. Please try again.'), true);
+        throw new StudyAIError('network', tr('err.network', "Couldn't reach the AI service right now. Check your internet connection or settings."), true);
       }
 
       if (!res.ok) {
@@ -241,7 +245,7 @@
       var json = await res.json();
       var text = extractTextFromProviderJson(config.provider, json);
       if (!text) {
-        throw new StudyAIError('format', 'The AI returned an empty response. Click Try Again.', true);
+        throw new StudyAIError('format', tr('err.emptyAi', 'The AI returned an empty response. Click Try Again.'), true);
       }
       return text;
     } finally {
@@ -253,7 +257,7 @@
   async function requestStructuredJSON(options) {
     var config = options.config;
     if (!config || !config.apiKey) {
-      throw new StudyAIError('auth', 'Connect your secret study key before continuing.', true);
+      throw new StudyAIError('auth', tr('err.needKey', 'Connect your secret study key before continuing.'), true);
     }
 
     for (var attempt = 0; attempt < 2; attempt++) {
@@ -269,7 +273,7 @@
         // Retry once with explicit JSON correction prompt
       }
     }
-    throw new StudyAIError('format', 'The AI response got cut off or had an unexpected format. Click Try Again.', true);
+    throw new StudyAIError('format', tr('err.badFormat', 'The AI response got cut off or had an unexpected format. Click Try Again.'), true);
   }
 
   app.AIClient = {

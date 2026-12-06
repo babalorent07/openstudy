@@ -1,12 +1,20 @@
 (function (app) {
   'use strict';
 
-  var SAMPLE_NOTES = [
-    'Cellular Energy & Photosynthesis',
-    '1. Photosynthesis Light-Dependent Reactions: Converts light energy into chemical energy inside chloroplast thylakoid membranes. Chlorophyll absorbs photons and splits water (photolysis), releasing O2 and generating ATP and NADPH.',
-    '2. The Calvin Cycle (Light-Independent Reactions): Occurs in the chloroplast stroma. The enzyme RuBisCO fixes CO2 to RuBP, and ATP plus NADPH convert 3-PGA into G3P to build glucose.',
-    '3. Cellular Respiration: Glycolysis splits glucose into pyruvate in the cytoplasm, producing 2 net ATP and NADH. In mitochondria, the citric acid cycle and oxidative phosphorylation generate most cellular ATP using oxygen as the final electron acceptor.'
-  ].join('\n');
+  var SAMPLE_NOTES_BY_LANG = {
+    en: [
+      'Cellular Energy & Photosynthesis',
+      '1. Photosynthesis Light-Dependent Reactions: Converts light energy into chemical energy inside chloroplast thylakoid membranes. Chlorophyll absorbs photons and splits water (photolysis), releasing O2 and generating ATP and NADPH.',
+      '2. The Calvin Cycle (Light-Independent Reactions): Occurs in the chloroplast stroma. The enzyme RuBisCO fixes CO2 to RuBP, and ATP plus NADPH convert 3-PGA into G3P to build glucose.',
+      '3. Cellular Respiration: Glycolysis splits glucose into pyruvate in the cytoplasm, producing 2 net ATP and NADH. In mitochondria, the citric acid cycle and oxidative phosphorylation generate most cellular ATP using oxygen as the final electron acceptor.'
+    ].join('\n'),
+    sv: [
+      'Cellandning & Fotosyntes',
+      '1. Fotosyntesens ljusreaktion: Omvandlar ljusenergi till kemisk energi i kloroplasternas tylakoidmembran. Klorofyll fångar upp fotoner och spjälkar vatten (fotolys), vilket frigör syrgas (O2) och bildar ATP och NADPH.',
+      '2. Calvincykeln (mörkerreaktionen): Sker i kloroplastens stroma. Enzymet RuBisCO binder koldioxid (CO2) till RuBP, och ATP samt NADPH omvandlar 3-PGA till G3P för att bygga glukos.',
+      '3. Cellandning: Glykolysen spjälkar glukos till pyruvat i cytoplasman och ger 2 netto-ATP samt NADH. I mitokondrierna bildar citronsyracykeln och andningskedjan största delen av cellens ATP med syrgas som slutlig elektronmottagare.'
+    ].join('\n')
+  };
 
   var state = {
     view: 'home',
@@ -38,6 +46,10 @@
   var activeController = null;
   var timerIntervalId = null;
 
+  function t(key, vars) {
+    return app.I18n.t(key, vars);
+  }
+
   function abortActiveRequest() {
     if (activeController) {
       activeController.abort();
@@ -60,7 +72,7 @@
       app.UI.updateStudyTimerDisplay(rem);
       if (rem <= 0) {
         stopStudyTimer();
-        app.UI.announce('Timer finished. Take your time or click Finish & See Results.', false);
+        app.UI.announce(t('msg.timerDone'), false);
       }
     };
     tick();
@@ -143,7 +155,7 @@
     var notesText = (params && typeof params.notes === 'string' ? params.notes : state.notes).trim();
     if (!notesText || notesText.length < 30) {
       state.view = 'create';
-      state.errorBanner = { message: 'Paste at least a short paragraph of study material before creating a test.' };
+      state.errorBanner = { message: t('msg.needNotes') };
       render();
       app.UI.announce(state.errorBanner.message, true);
       return;
@@ -181,8 +193,8 @@
     state.notes = notesText;
     state.config = mergedConfig;
     state.busyMessage = weakTopics.length > 0
-      ? 'Writing fresh questions focused on: ' + weakTopics.join(', ') + '...'
-      : 'Reading your study material and writing practice questions...';
+      ? t('msg.busyReDrill', { topics: weakTopics.join(', ') })
+      : t('msg.busyCreate');
     state.errorBanner = null;
     render();
     app.UI.announce(state.busyMessage, false);
@@ -228,7 +240,7 @@
 
       persistActiveSession();
       render();
-      app.UI.announce('Practice test ready with ' + exam.questions.length + ' questions.', false);
+      app.UI.announce(t('msg.readyExam', { count: exam.questions.length }), false);
     } catch (err) {
       activeController = null;
       state.busyMessage = '';
@@ -238,7 +250,7 @@
         return;
       }
       state.errorBanner = {
-        message: (err && err.userMessage) || 'Could not create practice test. Please try again.',
+        message: (err && err.userMessage) || t('msg.failCreate'),
         openSettings: err && (err.code === 'auth' || err.code === 'config'),
         retryAction: function () { runGenerateExam(params); }
       };
@@ -268,7 +280,7 @@
 
     abortActiveRequest();
     activeController = new AbortController();
-    state.busyMessage = 'Checking your written answer against your notes...';
+    state.busyMessage = t('msg.busyGrade');
     state.errorBanner = null;
     render();
 
@@ -287,7 +299,7 @@
       persistActiveSession();
       if (!finishAfter) {
         render();
-        app.UI.announce('Answer checked: ' + grade.verdict, false);
+        app.UI.announce(t('msg.checkedAnswer', { verdict: grade.verdict }), false);
       }
       return true;
     } catch (err) {
@@ -298,7 +310,7 @@
         return false;
       }
       state.errorBanner = {
-        message: (err && err.userMessage) || 'Could not check your written answer right now.',
+        message: (err && err.userMessage) || t('msg.failGrade'),
         retryAction: function () { runGradeShortAnswer(question, finishAfter); }
       };
       render();
@@ -360,7 +372,7 @@
 
     app.Storage.clearSession();
     render();
-    app.UI.announce('Test completed. Viewing your results.', false);
+    app.UI.announce(t('msg.testDone'), false);
   }
 
   var viewHandlers = {
@@ -383,10 +395,12 @@
     },
 
     onLoadSample: function () {
-      state.notes = SAMPLE_NOTES;
-      if (!state.config.subject) state.config.subject = 'Biology';
+      var lang = app.I18n.getLanguage();
+      var sample = SAMPLE_NOTES_BY_LANG[lang] || SAMPLE_NOTES_BY_LANG.en;
+      state.notes = sample;
+      if (!state.config.subject) state.config.subject = lang === 'sv' ? 'Biologi' : 'Biology';
       state.errorBanner = null;
-      app.Storage.saveMeta({ notesDraft: SAMPLE_NOTES });
+      app.Storage.saveMeta({ notesDraft: sample });
       render();
     },
 
@@ -493,7 +507,7 @@
         state.justGradedQuestionId = q.id;
         persistActiveSession();
         render();
-        app.UI.announce('Checked: ' + state.grades[qid].verdict, false);
+        app.UI.announce(t('msg.checkedAnswer', { verdict: state.grades[qid].verdict }), false);
       } else {
         runGradeShortAnswer(q, false);
       }
@@ -572,6 +586,8 @@
     var meta = app.Storage.getMeta();
     state.notes = meta.notesDraft || '';
 
+    app.I18n.setLanguage(meta.language);
+
     app.UI.init({
       onNavigate: viewHandlers.onNavigate,
       onToggleSidebar: function () {
@@ -587,8 +603,13 @@
         app.UI.openProfileModal({ meta: app.Storage.getMeta(), focusTrigger: triggerEl });
       },
       onSaveProfile: function (patch) {
-        var nextMeta = app.Storage.saveMeta({ userName: patch.userName || '' });
+        var nextMeta = app.Storage.saveMeta({
+          userName: patch.userName || '',
+          language: patch.language || 'auto'
+        });
+        app.I18n.setLanguage(nextMeta.language);
         app.UI.updateProfileDisplay(nextMeta);
+        app.UI.updateAIStatus(app.Storage.getAIConfig());
         app.UI.closeProfileModal();
         render();
       },

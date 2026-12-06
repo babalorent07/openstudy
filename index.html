@@ -9,7 +9,7 @@
 </head>
 <body>
   <!-- WCAG 2.2 (2.4.1 Bypass Blocks): Skip link stays visually hidden until keyboard focus -->
-  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <a class="skip-link" href="#main-content" data-i18n="app.skip">Skip to main content</a>
 
   <div id="app-shell" class="app-shell" data-sidebar-collapsed="false">
     <!-- Mobile backdrop for drawer navigation -->
@@ -33,9 +33,11 @@
             type="button"
             id="sidebar-collapse-btn"
             class="icon-btn sidebar-collapse-btn"
+            data-i18n-aria-label="nav.collapse"
+            data-i18n-title="nav.collapse"
             aria-label="Collapse sidebar"
             aria-expanded="true"
-            title="Toggle sidebar"
+            title="Collapse sidebar"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <rect x="3" y="4" width="18" height="16" rx="2.5" stroke="currentColor" stroke-width="1.8"></rect>
@@ -57,7 +59,7 @@
               <path d="M13 2L4.5 13.5H11.5L10.5 22L19.5 10.5H12.5L13 2Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
             </svg>
           </span>
-          <span id="ai-status-text" class="sidebar-label">AI: Not connected</span>
+          <span id="ai-status-text" class="sidebar-label" data-i18n="ai.notConnected">AI: Not connected</span>
         </button>
 
         <nav class="sidebar-nav" aria-label="Primary sections">
@@ -67,7 +69,7 @@
                 <path d="M3 10.5L12 3.5L21 10.5V20C21 20.55 20.55 21 20 21H14.5V15C14.5 14.45 14.05 14 13.5 14H10.5C9.95 14 9.5 14.45 9.5 15V21H4C3.45 21 3 20.55 3 20V10.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
               </svg>
             </span>
-            <span class="nav-text sidebar-label">Home</span>
+            <span class="nav-text sidebar-label" data-i18n="nav.home">Home</span>
           </button>
 
           <button type="button" class="nav-item" data-nav="create">
@@ -76,7 +78,7 @@
                 <path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
               </svg>
             </span>
-            <span class="nav-text sidebar-label">Create Test</span>
+            <span class="nav-text sidebar-label" data-i18n="nav.create">Create Test</span>
           </button>
 
           <button type="button" class="nav-item" data-nav="history">
@@ -87,7 +89,7 @@
                 <path d="M12 7.5V12L15 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
               </svg>
             </span>
-            <span class="nav-text sidebar-label">History</span>
+            <span class="nav-text sidebar-label" data-i18n="nav.history">History</span>
           </button>
 
           <button type="button" class="nav-item" data-nav="stats">
@@ -96,7 +98,7 @@
                 <path d="M4 20V14M10 20V6M16 20V11M22 20H2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
               </svg>
             </span>
-            <span class="nav-text sidebar-label">Statistics</span>
+            <span class="nav-text sidebar-label" data-i18n="nav.stats">Statistics</span>
           </button>
         </nav>
       </div>
@@ -107,12 +109,13 @@
           id="sidebar-profile-btn"
           class="profile-chip"
           aria-haspopup="dialog"
+          data-i18n-title="nav.profileHint"
           title="Personalize profile & settings"
         >
           <span id="sidebar-avatar-letter" class="profile-avatar" aria-hidden="true">O</span>
           <span class="profile-meta sidebar-label">
             <span id="sidebar-profile-name" class="profile-name">Local Study</span>
-            <span id="sidebar-provider-label" class="profile-sub">Device-only mode</span>
+            <span id="sidebar-provider-label" class="profile-sub" data-i18n="ai.deviceOnly">Device-only mode</span>
           </span>
           <span class="profile-chevron sidebar-label" aria-hidden="true">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
@@ -129,6 +132,7 @@
           type="button"
           id="mobile-menu-btn"
           class="icon-btn"
+          data-i18n-aria-label="nav.openMenu"
           aria-label="Open navigation menu"
           aria-controls="app-sidebar"
           aria-expanded="false"
@@ -148,7 +152,7 @@
           aria-haspopup="dialog"
         >
           <span class="status-dot" aria-hidden="true"></span>
-          <span id="mobile-ai-status-text">AI: Off</span>
+          <span id="mobile-ai-status-text" data-i18n="ai.mobileOff">AI: Off</span>
         </button>
       </header>
 
@@ -171,11 +175,12 @@
   >
     <form id="ai-connect-form" class="modal-form" method="dialog" novalidate>
       <div class="modal-header">
-        <h2 id="ai-dialog-title" class="modal-title">Connect AI</h2>
+        <h2 id="ai-dialog-title" class="modal-title" data-i18n="modal.ai.title">Connect AI</h2>
         <button
           type="button"
           id="ai-dialog-close"
           class="icon-btn"
+          data-i18n-aria-label="modal.ai.closeAria"
           aria-label="Close Connect AI dialog"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -184,21 +189,21 @@
         </button>
       </div>
 
-      <p id="ai-dialog-desc" class="modal-desc">
+      <p id="ai-dialog-desc" class="modal-desc" data-i18n="modal.ai.desc">
         Choose an AI service and paste your secret study key to create practice tests and check written answers.
       </p>
 
       <div class="field-group">
-        <label for="ai-provider-select" class="field-label">AI service</label>
+        <label for="ai-provider-select" class="field-label" data-i18n="modal.ai.serviceLabel">AI service</label>
         <select id="ai-provider-select" name="provider" class="text-input">
-          <option value="gemini">Google Gemini (Recommended)</option>
-          <option value="openai">OpenAI</option>
-          <option value="compatible">Other compatible AI service</option>
+          <option value="gemini" data-i18n="modal.ai.serviceGemini">Google Gemini (Recommended)</option>
+          <option value="openai" data-i18n="modal.ai.serviceOpenai">OpenAI</option>
+          <option value="compatible" data-i18n="modal.ai.serviceCompat">Other compatible AI service</option>
         </select>
       </div>
 
       <div class="field-group">
-        <label for="ai-key-input" class="field-label">Secret study key</label>
+        <label for="ai-key-input" class="field-label" data-i18n="modal.ai.keyLabel">Secret study key</label>
         <div class="key-input-row">
           <input
             id="ai-key-input"
@@ -207,6 +212,7 @@
             class="text-input"
             autocomplete="off"
             spellcheck="false"
+            data-i18n-placeholder="modal.ai.keyPlaceholder"
             placeholder="Paste your secret study key here"
             aria-describedby="ai-form-error"
           >
@@ -215,6 +221,7 @@
             id="ai-key-toggle"
             class="btn-secondary btn-compact"
             aria-pressed="false"
+            data-i18n="modal.ai.show"
           >
             Show
           </button>
@@ -222,7 +229,7 @@
       </div>
 
       <div class="field-group" id="ai-compatible-url-notice" hidden>
-        <p class="field-hint">
+        <p class="field-hint" data-i18n="modal.ai.compatNotice">
           For another compatible AI service, enter its web address inside Advanced options below.
         </p>
       </div>
@@ -230,10 +237,10 @@
       <p id="ai-form-error" class="form-error" role="alert" hidden></p>
 
       <details id="ai-advanced-details" class="advanced-details">
-        <summary class="advanced-summary">Advanced options</summary>
+        <summary class="advanced-summary" data-i18n="modal.ai.advanced">Advanced options</summary>
         <div class="advanced-fields">
           <div class="field-group">
-            <label for="ai-model-input" class="field-label">Model name</label>
+            <label for="ai-model-input" class="field-label" data-i18n="modal.ai.modelLabel">Model name</label>
             <input
               id="ai-model-input"
               name="model"
@@ -246,7 +253,7 @@
           </div>
 
           <div class="field-group" id="ai-baseurl-group">
-            <label for="ai-baseurl-input" class="field-label">Custom service web address</label>
+            <label for="ai-baseurl-input" class="field-label" data-i18n="modal.ai.baseUrlLabel">Custom service web address</label>
             <input
               id="ai-baseurl-input"
               name="baseUrl"
@@ -256,7 +263,7 @@
               spellcheck="false"
               placeholder="https://api.groq.com/openai/v1/chat/completions"
             >
-            <p class="field-hint">
+            <p class="field-hint" data-i18n="modal.ai.baseUrlHint">
               Leave empty to use the standard web address for Google Gemini or OpenAI.
             </p>
           </div>
@@ -264,17 +271,17 @@
       </details>
 
       <div class="privacy-note">
-        <p>Your key and notes stay in this browser and are never sent to our servers.</p>
-        <p>Saved only on this device. Clear your key anytime if you share this computer.</p>
+        <p data-i18n="modal.ai.privacy1">Your key and notes stay in this browser and are never sent to our servers.</p>
+        <p data-i18n="modal.ai.privacy2">Saved only on this device. Clear your key anytime if you share this computer.</p>
       </div>
 
       <div class="modal-actions">
-        <button type="button" id="ai-remove-btn" class="btn-danger-ghost" hidden>
+        <button type="button" id="ai-remove-btn" class="btn-danger-ghost" data-i18n="modal.ai.remove" hidden>
           Disconnect &amp; remove key
         </button>
         <div class="modal-actions-right">
-          <button type="button" id="ai-cancel-btn" class="btn-secondary">Cancel</button>
-          <button type="submit" id="ai-save-btn" class="btn-primary">Save &amp; Continue</button>
+          <button type="button" id="ai-cancel-btn" class="btn-secondary" data-i18n="modal.ai.cancel">Cancel</button>
+          <button type="submit" id="ai-save-btn" class="btn-primary" data-i18n="modal.ai.save">Save &amp; Continue</button>
         </div>
       </div>
     </form>
@@ -289,11 +296,12 @@
   >
     <form id="plan-exam-form" class="modal-form" method="dialog" novalidate>
       <div class="modal-header">
-        <h2 id="plan-dialog-title" class="modal-title">Plan upcoming exam</h2>
+        <h2 id="plan-dialog-title" class="modal-title" data-i18n="modal.plan.title">Plan upcoming exam</h2>
         <button
           type="button"
           id="plan-dialog-close"
           class="icon-btn"
+          data-i18n-aria-label="modal.plan.closeAria"
           aria-label="Close Plan upcoming exam dialog"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -302,24 +310,25 @@
         </button>
       </div>
 
-      <p id="plan-dialog-desc" class="modal-desc">
+      <p id="plan-dialog-desc" class="modal-desc" data-i18n="modal.plan.desc">
         Keep track of your next real exam date on your Home dashboard.
       </p>
 
       <div class="field-group">
-        <label for="plan-title-input" class="field-label">Subject or exam name</label>
+        <label for="plan-title-input" class="field-label" data-i18n="modal.plan.subjectLabel">Subject or exam name</label>
         <input
           id="plan-title-input"
           name="title"
           type="text"
           class="text-input"
           maxlength="80"
+          data-i18n-placeholder="modal.plan.subjectPlaceholder"
           placeholder="e.g. Biology Chapter 4"
         >
       </div>
 
       <div class="field-group">
-        <label for="plan-date-input" class="field-label">Exam date</label>
+        <label for="plan-date-input" class="field-label" data-i18n="modal.plan.dateLabel">Exam date</label>
         <input
           id="plan-date-input"
           name="date"
@@ -331,18 +340,18 @@
       <p id="plan-form-error" class="form-error" role="alert" hidden></p>
 
       <div class="modal-actions">
-        <button type="button" id="plan-remove-btn" class="btn-danger-ghost" hidden>
+        <button type="button" id="plan-remove-btn" class="btn-danger-ghost" data-i18n="modal.plan.clear" hidden>
           Clear planned exam
         </button>
         <div class="modal-actions-right">
-          <button type="button" id="plan-cancel-btn" class="btn-secondary">Cancel</button>
-          <button type="submit" id="plan-save-btn" class="btn-primary">Save exam</button>
+          <button type="button" id="plan-cancel-btn" class="btn-secondary" data-i18n="modal.plan.cancel">Cancel</button>
+          <button type="submit" id="plan-save-btn" class="btn-primary" data-i18n="modal.plan.save">Save exam</button>
         </div>
       </div>
     </form>
   </dialog>
 
-  <!-- Local Profile Dialog -->
+  <!-- Local Profile & Language Dialog -->
   <dialog
     id="profile-dialog"
     class="modal-dialog"
@@ -351,11 +360,12 @@
   >
     <form id="profile-form" class="modal-form" method="dialog" novalidate>
       <div class="modal-header">
-        <h2 id="profile-dialog-title" class="modal-title">Personalize OpenStudy</h2>
+        <h2 id="profile-dialog-title" class="modal-title" data-i18n="modal.profile.title">Personalize OpenStudy</h2>
         <button
           type="button"
           id="profile-dialog-close"
           class="icon-btn"
+          data-i18n-aria-label="modal.profile.closeAria"
           aria-label="Close Personalize OpenStudy dialog"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -364,35 +374,46 @@
         </button>
       </div>
 
-      <p id="profile-dialog-desc" class="modal-desc">
-        Add your first name for the Home greeting. Saved only on this device.
+      <p id="profile-dialog-desc" class="modal-desc" data-i18n="modal.profile.desc">
+        Customize your greeting name and language. Saved only on this device.
       </p>
 
       <div class="field-group">
-        <label for="profile-name-input" class="field-label">Your name (optional)</label>
+        <label for="profile-name-input" class="field-label" data-i18n="modal.profile.nameLabel">Your name (optional)</label>
         <input
           id="profile-name-input"
           name="displayName"
           type="text"
           class="text-input"
           maxlength="40"
+          data-i18n-placeholder="modal.profile.namePlaceholder"
           placeholder="e.g. Lorent"
         >
       </div>
 
+      <div class="field-group">
+        <label for="profile-language-select" class="field-label" data-i18n="modal.profile.langLabel">Language</label>
+        <select id="profile-language-select" name="language" class="text-input">
+          <option value="auto" data-i18n="modal.profile.langAuto">Automatic (browser language)</option>
+          <option value="en" data-i18n="modal.profile.langEn">English</option>
+          <option value="sv" data-i18n="modal.profile.langSv">Svenska</option>
+        </select>
+      </div>
+
       <div class="modal-actions">
-        <button type="button" id="profile-ai-btn" class="btn-secondary">
+        <button type="button" id="profile-ai-btn" class="btn-secondary" data-i18n="modal.profile.aiSettings">
           AI settings
         </button>
         <div class="modal-actions-right">
-          <button type="button" id="profile-cancel-btn" class="btn-secondary">Cancel</button>
-          <button type="submit" id="profile-save-btn" class="btn-primary">Save</button>
+          <button type="button" id="profile-cancel-btn" class="btn-secondary" data-i18n="modal.profile.cancel">Cancel</button>
+          <button type="submit" id="profile-save-btn" class="btn-primary" data-i18n="modal.profile.save">Save</button>
         </div>
       </div>
     </form>
   </dialog>
 
   <script defer src="js/storage.js"></script>
+  <script defer src="js/i18n.js"></script>
   <script defer src="js/prompts.js"></script>
   <script defer src="js/ai-client.js"></script>
   <script defer src="js/grader.js"></script>

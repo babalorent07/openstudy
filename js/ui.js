@@ -4,9 +4,23 @@
   var LETTERS = ['A', 'B', 'C', 'D'];
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var SCHOOL_GRADES = {
-    'Middle school': ['Grade 6', 'Grade 7', 'Grade 8', 'Grade 9'],
-    'High school': ['Year 1 (Grade 10)', 'Year 2 (Grade 11)', 'Year 3 (Grade 12)'],
-    'University / College': ['Year 1', 'Year 2', 'Year 3', 'Year 4+']
+    'Middle school': [
+      { value: 'Grade 6', en: 'Grade 6', sv: 'Årskurs 6' },
+      { value: 'Grade 7', en: 'Grade 7', sv: 'Årskurs 7' },
+      { value: 'Grade 8', en: 'Grade 8', sv: 'Årskurs 8' },
+      { value: 'Grade 9', en: 'Grade 9', sv: 'Årskurs 9' }
+    ],
+    'High school': [
+      { value: 'Year 1 (Grade 10)', en: 'Year 1 (Grade 10)', sv: 'Årskurs 1' },
+      { value: 'Year 2 (Grade 11)', en: 'Year 2 (Grade 11)', sv: 'Årskurs 2' },
+      { value: 'Year 3 (Grade 12)', en: 'Year 3 (Grade 12)', sv: 'Årskurs 3' }
+    ],
+    'University / College': [
+      { value: 'Year 1', en: 'Year 1', sv: 'År 1' },
+      { value: 'Year 2', en: 'Year 2', sv: 'År 2' },
+      { value: 'Year 3', en: 'Year 3', sv: 'År 3' },
+      { value: 'Year 4+', en: 'Year 4+', sv: 'År 4+' }
+    ]
   };
 
   var els = {};
@@ -15,6 +29,10 @@
   var lastFocusedBeforePlanModal = null;
   var lastFocusedBeforeProfileModal = null;
   var lastRenderedViewKey = '';
+
+  function t(key, vars) {
+    return app.I18n.t(key, vars);
+  }
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -95,13 +113,17 @@
     window.setTimeout(function () { r.textContent = msg; }, 30);
   }
 
-  function setDocumentTitle(t) {
-    document.title = t + ' — OpenStudy';
+  function setDocumentTitle(titleText) {
+    document.title = titleText + ' — OpenStudy';
   }
 
   function formatDateLabel(ts) {
     try {
-      return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(ts));
+      return new Intl.DateTimeFormat(app.I18n.getLocaleCode(), {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+      }).format(new Date(ts));
     } catch (_err) {
       return new Date(ts).toLocaleDateString();
     }
@@ -109,7 +131,12 @@
 
   function formatGreetingHeaderDate() {
     try {
-      return new Intl.DateTimeFormat('en-US', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+      var raw = new Intl.DateTimeFormat(app.I18n.getLocaleCode(), {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long'
+      }).format(new Date());
+      return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
     } catch (_err) {
       return new Date().toDateString();
     }
@@ -117,7 +144,8 @@
 
   function getTimeOfDayGreeting(userName) {
     var hour = new Date().getHours();
-    var base = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+    var key = hour < 12 ? 'home.greetMorning' : hour < 18 ? 'home.greetAfternoon' : 'home.greetEvening';
+    var base = t(key);
     var cleanName = typeof userName === 'string' ? userName.trim() : '';
     return cleanName ? base + ', ' + cleanName + ' 👋' : base + ' 👋';
   }
@@ -137,9 +165,9 @@
     var now = new Date();
     var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     var diffDays = Math.round((target.getTime() - today.getTime()) / 86400000);
-    if (diffDays === 0) return 'Today';
-    if (diffDays === 1) return 'Tomorrow';
-    if (diffDays > 1) return 'In ' + diffDays + ' days';
+    if (diffDays === 0) return t('home.today');
+    if (diffDays === 1) return t('home.tomorrow');
+    if (diffDays > 1) return t('home.inDays', { days: diffDays });
     return formatDateLabel(target.getTime());
   }
 
@@ -164,19 +192,17 @@
 
   function updateAIStatus(config) {
     var connected = Boolean(config && config.apiKey);
-    var label = connected ? 'AI: Ready' : 'AI: Not connected';
-    var mobileLabel = connected ? 'AI: Ready' : 'AI: Off';
     els.aiStatusBtn.setAttribute('data-connected', connected ? 'true' : 'false');
-    els.aiStatusText.textContent = label;
+    els.aiStatusText.textContent = connected ? t('ai.ready') : t('ai.notConnected');
     els.mobileAiStatusBtn.setAttribute('data-connected', connected ? 'true' : 'false');
-    els.mobileAiStatusText.textContent = mobileLabel;
+    els.mobileAiStatusText.textContent = connected ? t('ai.ready') : t('ai.mobileOff');
 
     if (els.sidebarProviderLabel) {
       if (connected) {
         var providerInfo = app.Storage.PROVIDER_DEFAULTS[config.provider];
-        els.sidebarProviderLabel.textContent = providerInfo ? providerInfo.label : 'Connected locally';
+        els.sidebarProviderLabel.textContent = providerInfo ? providerInfo.label : t('ai.connectedLocally');
       } else {
-        els.sidebarProviderLabel.textContent = 'Device-only mode';
+        els.sidebarProviderLabel.textContent = t('ai.deviceOnly');
       }
     }
   }
@@ -184,7 +210,7 @@
   function updateProfileDisplay(meta) {
     var name = meta && typeof meta.userName === 'string' ? meta.userName.trim() : '';
     if (els.sidebarProfileName) {
-      els.sidebarProfileName.textContent = name || 'Local Study';
+      els.sidebarProfileName.textContent = name || t('profile.localStudy');
     }
     if (els.sidebarAvatarLetter) {
       els.sidebarAvatarLetter.textContent = name ? name.charAt(0).toUpperCase() : 'O';
@@ -212,7 +238,7 @@
     els.aiProviderSelect.value = provider;
     els.aiKeyInput.value = config && config.apiKey ? config.apiKey : '';
     els.aiKeyInput.type = 'password';
-    els.aiKeyToggle.textContent = 'Show';
+    els.aiKeyToggle.textContent = t('modal.ai.show');
     els.aiKeyToggle.setAttribute('aria-pressed', 'false');
 
     els.aiModelInput.value = config && config.model ? config.model : '';
@@ -270,6 +296,7 @@
     var meta = (options && options.meta) || {};
     lastFocusedBeforeProfileModal = (options && options.focusTrigger) || document.activeElement;
     els.profileNameInput.value = meta.userName || '';
+    els.profileLanguageSelect.value = meta.language || 'auto';
 
     if (!els.profileDialog.open) {
       if (typeof els.profileDialog.showModal === 'function') els.profileDialog.showModal();
@@ -292,11 +319,11 @@
     var pill = document.getElementById('study-timer-pill');
     if (!pill) return;
     if (remainingMs <= 0) {
-      pill.textContent = 'Time up (00:00)';
+      pill.textContent = t('study.timeUp');
       pill.classList.add('study-timer-pill--low');
       return;
     }
-    pill.textContent = formatCountdownMs(remainingMs) + ' left';
+    pill.textContent = t('study.timeLeft', { time: formatCountdownMs(remainingMs) });
     if (remainingMs <= 60000) pill.classList.add('study-timer-pill--low');
     else pill.classList.remove('study-timer-pill--low');
   }
@@ -350,13 +377,12 @@
     els.profileForm = document.getElementById('profile-form');
     els.profileDialogClose = document.getElementById('profile-dialog-close');
     els.profileNameInput = document.getElementById('profile-name-input');
+    els.profileLanguageSelect = document.getElementById('profile-language-select');
     els.profileAiBtn = document.getElementById('profile-ai-btn');
     els.profileCancelBtn = document.getElementById('profile-cancel-btn');
 
-    // Bind tactile press & spring release across app shell
     app.Motion.attachInteractivePhysics(document.body);
 
-    // Sidebar & Mobile Drawer
     els.sidebarCollapseBtn.addEventListener('click', function () {
       if (modalHandlers.onToggleSidebar) modalHandlers.onToggleSidebar();
     });
@@ -377,7 +403,6 @@
       });
     });
 
-    // AI Modal Triggers
     [els.aiStatusBtn, els.mobileAiStatusBtn].forEach(function (btn) {
       btn.addEventListener('click', function () {
         setMobileDrawerOpen(false);
@@ -385,7 +410,6 @@
       });
     });
 
-    // Sidebar Footer Profile Trigger
     els.sidebarProfileBtn.addEventListener('click', function () {
       setMobileDrawerOpen(false);
       if (modalHandlers.onOpenProfile) modalHandlers.onOpenProfile(els.sidebarProfileBtn);
@@ -406,7 +430,7 @@
     els.aiKeyToggle.addEventListener('click', function () {
       var isH = els.aiKeyInput.type === 'password';
       els.aiKeyInput.type = isH ? 'text' : 'password';
-      els.aiKeyToggle.textContent = isH ? 'Hide' : 'Show';
+      els.aiKeyToggle.textContent = isH ? t('modal.ai.hide') : t('modal.ai.show');
       els.aiKeyToggle.setAttribute('aria-pressed', isH ? 'true' : 'false');
     });
 
@@ -417,7 +441,7 @@
       var baseUrl = els.aiBaseUrlInput.value.trim();
 
       if (!key) {
-        els.aiFormError.textContent = 'Paste your secret study key first.';
+        els.aiFormError.textContent = t('modal.ai.errKey');
         els.aiFormError.hidden = false;
         app.Motion.animateErrorShake(els.aiKeyInput);
         els.aiKeyInput.focus();
@@ -426,7 +450,7 @@
 
       if ((provider === 'compatible' || baseUrl.length > 0) && !/^https?:\/\/\S+/i.test(baseUrl)) {
         els.aiAdvancedDetails.open = true;
-        els.aiFormError.textContent = 'Enter a valid web address starting with https:// for this AI service.';
+        els.aiFormError.textContent = t('modal.ai.errUrl');
         els.aiFormError.hidden = false;
         app.Motion.animateErrorShake(els.aiBaseUrlInput);
         els.aiBaseUrlInput.focus();
@@ -447,20 +471,19 @@
     els.aiDialogClose.addEventListener('click', function () { if (modalHandlers.onCancelConnectAI) modalHandlers.onCancelConnectAI(); });
     els.aiRemoveBtn.addEventListener('click', function () { if (modalHandlers.onRemoveAIConfig) modalHandlers.onRemoveAIConfig(); });
 
-    // Plan Exam Modal
     els.planForm.addEventListener('submit', function (e) {
       e.preventDefault();
       var title = els.planTitleInput.value.trim();
       var date = els.planDateInput.value.trim();
       if (!title) {
-        els.planFormError.textContent = 'Enter a subject or exam name.';
+        els.planFormError.textContent = t('modal.plan.errTitle');
         els.planFormError.hidden = false;
         app.Motion.animateErrorShake(els.planTitleInput);
         els.planTitleInput.focus();
         return;
       }
       if (!date) {
-        els.planFormError.textContent = 'Pick the exam date.';
+        els.planFormError.textContent = t('modal.plan.errDate');
         els.planFormError.hidden = false;
         app.Motion.animateErrorShake(els.planDateInput);
         els.planDateInput.focus();
@@ -475,11 +498,13 @@
       if (modalHandlers.onRemovePlannedExam) modalHandlers.onRemovePlannedExam();
     });
 
-    // Profile Modal
     els.profileForm.addEventListener('submit', function (e) {
       e.preventDefault();
       if (modalHandlers.onSaveProfile) {
-        modalHandlers.onSaveProfile({ userName: els.profileNameInput.value.trim() });
+        modalHandlers.onSaveProfile({
+          userName: els.profileNameInput.value.trim(),
+          language: els.profileLanguageSelect.value
+        });
       }
     });
     els.profileCancelBtn.addEventListener('click', function () { closeProfileModal(); });
@@ -518,9 +543,10 @@
     textWrap.appendChild(el('p', 'activity-title', entry.exam.examTitle));
     var pts = app.Grader.formatPoints(entry.summary.totalPoints);
     var maxPts = app.Grader.formatPoints(entry.summary.maxPoints);
+    var correctStr = t('home.correctMeta', { pts: pts, max: maxPts });
     var metaText = badgeOnRight
-      ? formatDateLabel(entry.completedAt) + ' · ' + pts + '/' + maxPts + ' correct'
-      : pts + '/' + maxPts + ' correct · ' + formatDateLabel(entry.completedAt);
+      ? formatDateLabel(entry.completedAt) + ' · ' + correctStr
+      : correctStr + ' · ' + formatDateLabel(entry.completedAt);
     textWrap.appendChild(el('p', 'activity-meta', metaText));
     left.appendChild(textWrap);
     card.appendChild(left);
@@ -538,14 +564,14 @@
   }
 
   function renderHomeView(vm, handlers) {
-    setDocumentTitle('Home');
+    setDocumentTitle(t('title.home'));
     updateSidebarNav('home');
 
     var stats = vm.stats;
     var frag = document.createDocumentFragment();
     var stack = el('div', 'dashboard-stack');
 
-    // 1. Greeting Header Lockup (matches Reference Image 1)
+    // 1. Greeting Header Lockup
     var greetRow = el('header', 'home-greeting-row');
     var greetTile = el('span', 'home-greeting-tile');
     greetTile.appendChild(svgIcon(ICONS.grid, 20));
@@ -554,11 +580,11 @@
     var greetText = el('div');
     greetText.appendChild(el('p', 'home-date-eyebrow', formatGreetingHeaderDate()));
     greetText.appendChild(el('h1', 'home-greeting-title', getTimeOfDayGreeting(vm.userName)));
-    greetText.appendChild(el('p', 'home-greeting-sub', 'Keep building your progress for your next exam.'));
+    greetText.appendChild(el('p', 'home-greeting-sub', t('home.subtitle')));
     greetRow.appendChild(greetText);
     stack.appendChild(greetRow);
 
-    // 2. "Time to review" Card (matches Reference Image 1)
+    // 2. Time to Review Card
     var reviewCard = el('section', 'review-prompt-card');
     var revLeft = el('div', 'hero-notice-left');
     var revIcon = el('span', 'review-prompt-icon');
@@ -571,39 +597,43 @@
     if (vm.savedSession && vm.savedSession.view === 'study') {
       var ansCount = Object.keys(vm.savedSession.answers || {}).length;
       var qTotal = vm.savedSession.exam.questions.length;
-      revCopy.appendChild(el('h2', 'banner-title', 'Pick up where you left off'));
-      revCopy.appendChild(el('p', 'banner-sub', 'You have an unfinished test (“' + vm.savedSession.exam.examTitle + '”) with ' + ansCount + ' of ' + qTotal + ' questions answered.'));
+      revCopy.appendChild(el('h2', 'banner-title', t('home.resumeTitle')));
+      revCopy.appendChild(el('p', 'banner-sub', t('home.resumeDesc', {
+        title: vm.savedSession.exam.examTitle,
+        answered: ansCount,
+        total: qTotal
+      })));
       var timeMeta = el('p', 'review-time-meta');
       timeMeta.appendChild(svgIcon(ICONS.clock, 13));
-      timeMeta.appendChild(el('span', '', 'Takes about 5–10 minutes'));
+      timeMeta.appendChild(el('span', '', t('home.reviewTime')));
       revCopy.appendChild(timeMeta);
 
-      var resBtn = el('button', 'btn-primary', 'Pick up where you left off');
+      var resBtn = el('button', 'btn-primary', t('home.resumeBtn'));
       resBtn.type = 'button';
       resBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
       resBtn.addEventListener('click', handlers.onResumeSession);
       revActions.appendChild(resBtn);
 
-      var discBtn = el('button', 'btn-ghost', 'Discard');
+      var discBtn = el('button', 'btn-ghost', t('home.discard'));
       discBtn.type = 'button';
       discBtn.addEventListener('click', handlers.onDiscardSession);
       revActions.appendChild(discBtn);
     } else {
-      revCopy.appendChild(el('h2', 'banner-title', 'Time to review'));
+      revCopy.appendChild(el('h2', 'banner-title', t('home.reviewTitle')));
       var daysMsg = stats.daysSinceLastPractice === null
-        ? 'A short practice test helps you lock in key ideas and spot what you need to review.'
+        ? t('home.reviewDescEmpty')
         : stats.daysSinceLastPractice === 0
-          ? 'Keep your momentum going—one quick test helps reinforce what you studied today.'
+          ? t('home.reviewDescToday')
           : stats.daysSinceLastPractice === 1
-            ? 'It was 1 day since you last practiced. A short test helps keep knowledge fresh and spot weak areas.'
-            : 'It has been ' + stats.daysSinceLastPractice + ' days since you last practiced. A short test helps keep knowledge fresh and spot what to review.';
+            ? t('home.reviewDescOneDay')
+            : t('home.reviewDescDays', { days: stats.daysSinceLastPractice });
       revCopy.appendChild(el('p', 'banner-sub', daysMsg));
       var timeMeta2 = el('p', 'review-time-meta');
       timeMeta2.appendChild(svgIcon(ICONS.clock, 13));
-      timeMeta2.appendChild(el('span', '', 'Takes about 5–10 minutes'));
+      timeMeta2.appendChild(el('span', '', t('home.reviewTime')));
       revCopy.appendChild(timeMeta2);
 
-      var revCta = el('button', 'btn-primary', 'Start a quick test');
+      var revCta = el('button', 'btn-primary', t('home.reviewBtn'));
       revCta.type = 'button';
       revCta.appendChild(svgIcon(ICONS.arrowRight, 16));
       revCta.addEventListener('click', function () { handlers.onNavigate('create'); });
@@ -624,13 +654,13 @@
       noticeLeft.appendChild(noticeTile);
 
       var noticeCopy = el('div');
-      noticeCopy.appendChild(el('p', 'eyebrow-label eyebrow-label--warm', 'Next step'));
-      noticeCopy.appendChild(el('h2', 'banner-title', 'Connect your AI service to generate tests'));
-      noticeCopy.appendChild(el('p', 'banner-sub', 'Paste your secret study key once—your key and notes stay safely in this browser.'));
+      noticeCopy.appendChild(el('p', 'eyebrow-label eyebrow-label--warm', t('home.nextStep')));
+      noticeCopy.appendChild(el('h2', 'banner-title', t('home.connectTitle')));
+      noticeCopy.appendChild(el('p', 'banner-sub', t('home.connectDesc')));
       noticeLeft.appendChild(noticeCopy);
 
       var noticeActions = el('div', 'banner-actions-row');
-      var connectBtn = el('button', 'btn-primary', 'Connect AI');
+      var connectBtn = el('button', 'btn-primary', t('home.connectBtn'));
       connectBtn.type = 'button';
       connectBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
       connectBtn.addEventListener('click', function () { handlers.onOpenConnectAI(connectBtn); });
@@ -641,56 +671,59 @@
       stack.appendChild(notice);
     }
 
-    // 4. 3-Column KPI Stat Cards (Streak, Weekly Goal, Next Exam)
+    // 4. 3-Column KPI Stat Cards
     var kpiGrid = el('div', 'kpi-grid-3');
 
     var streakCard = el('article', 'kpi-card kpi-card--orange');
     var sHead = el('div', 'kpi-card-head');
-    sHead.appendChild(el('span', 'kpi-label', 'Streak'));
+    sHead.appendChild(el('span', 'kpi-label', t('home.streakLabel')));
     var sIcon = el('span', 'kpi-icon-circle kpi-icon-circle--orange');
     sIcon.appendChild(svgIcon(ICONS.flame, 17));
     sHead.appendChild(sIcon);
     streakCard.appendChild(sHead);
-    streakCard.appendChild(el('p', 'kpi-value', stats.streakDays > 0 ? stats.streakDays + (stats.streakDays === 1 ? ' day' : ' days') : 'Start today'));
-    streakCard.appendChild(el('p', 'kpi-sub', stats.streakDays > 0 ? 'Keep your study habit going.' : 'Complete a short test today to start.'));
+    var streakText = stats.streakDays > 0
+      ? (stats.streakDays === 1 ? t('home.streakDay', { count: 1 }) : t('home.streakDays', { count: stats.streakDays }))
+      : t('home.streakStart');
+    streakCard.appendChild(el('p', 'kpi-value', streakText));
+    streakCard.appendChild(el('p', 'kpi-sub', stats.streakDays > 0 ? t('home.streakActiveSub') : t('home.streakEmptySub')));
     kpiGrid.appendChild(streakCard);
 
     var goalCard = el('article', 'kpi-card kpi-card--green');
     var gHead = el('div', 'kpi-card-head');
-    gHead.appendChild(el('span', 'kpi-label', 'Weekly Goal'));
+    gHead.appendChild(el('span', 'kpi-label', t('home.weeklyLabel')));
     var gIcon = el('span', 'kpi-icon-circle kpi-icon-circle--green');
     gIcon.appendChild(svgIcon(ICONS.target, 17));
     gHead.appendChild(gIcon);
     goalCard.appendChild(gHead);
     var gValRow = el('div', 'kpi-value-row');
     gValRow.appendChild(el('span', 'kpi-value', String(stats.weeklyCount)));
-    gValRow.appendChild(el('span', 'kpi-unit', '/' + stats.weeklyTarget + ' tests'));
+    gValRow.appendChild(el('span', 'kpi-unit', t('home.weeklyUnit', { target: stats.weeklyTarget })));
     goalCard.appendChild(gValRow);
     var gProgWrap = el('div');
     var gTrack = el('div', 'kpi-progress-track');
     var gFill = el('div', 'kpi-progress-fill');
     gTrack.appendChild(gFill);
     gProgWrap.appendChild(gTrack);
-    gProgWrap.appendChild(el('p', 'kpi-sub', stats.weeklyGoalPct + '% of weekly goal'));
+    gProgWrap.appendChild(el('p', 'kpi-sub', t('home.weeklyPct', { pct: stats.weeklyGoalPct })));
     goalCard.appendChild(gProgWrap);
     kpiGrid.appendChild(goalCard);
 
     var nextCard = el('article', 'kpi-card kpi-card--blue');
     var nHead = el('div', 'kpi-card-head');
-    nHead.appendChild(el('span', 'kpi-label', 'Next Exam'));
+    nHead.appendChild(el('span', 'kpi-label', t('home.nextExamLabel')));
     var nIcon = el('span', 'kpi-icon-circle kpi-icon-circle--blue');
     nIcon.appendChild(svgIcon(ICONS.calendar, 17));
     nHead.appendChild(nIcon);
     nextCard.appendChild(nHead);
     if (vm.plannedExam) {
       nextCard.appendChild(el('p', 'kpi-value kpi-value--compact', vm.plannedExam.title));
-      var planEdit = el('button', 'kpi-link-btn', formatPlannedCountdown(vm.plannedExam.date) + ' · Edit date →');
+      var planEdit = el('button', 'kpi-link-btn', t('home.nextExamEdit', { when: formatPlannedCountdown(vm.plannedExam.date) }));
       planEdit.type = 'button';
       planEdit.addEventListener('click', function () { handlers.onOpenPlanExam(planEdit); });
       nextCard.appendChild(planEdit);
     } else {
-      nextCard.appendChild(el('p', 'kpi-value kpi-value--compact', 'None planned'));
-      var planAdd = el('button', 'kpi-link-btn', 'Plan an exam →');
+      nextCard.appendChild(el('p', 'kpi-value kpi-value--compact', t('home.nextExamNone')));
+      var planAdd = el('button', 'kpi-link-btn', t('home.nextExamPlan'));
       planAdd.type = 'button';
       planAdd.addEventListener('click', function () { handlers.onOpenPlanExam(planAdd); });
       nextCard.appendChild(planAdd);
@@ -698,24 +731,24 @@
     kpiGrid.appendChild(nextCard);
     stack.appendChild(kpiGrid);
 
-    // 5. Today's Focus Banner (Purple gradient card)
+    // 5. Today's Focus Banner
     var focus = el('section', 'focus-banner');
     var fLeft = el('div', 'hero-notice-left');
     var fTile = el('span', 'badge-tile badge-tile--purple');
     fTile.appendChild(svgIcon(ICONS.sparkle, 20));
     fLeft.appendChild(fTile);
     var fCopy = el('div');
-    fCopy.appendChild(el('p', 'eyebrow-label eyebrow-label--purple', "Today's Focus"));
+    fCopy.appendChild(el('p', 'eyebrow-label eyebrow-label--purple', t('home.focusEyebrow')));
     var hasWeakFocus = stats.latestWeakTopics.length > 0 && vm.history.length > 0 && vm.history[0].notes;
     if (hasWeakFocus) {
-      fCopy.appendChild(el('p', 'banner-sub', 'Recommended review: strengthen ' + stats.latestWeakTopics.slice(0, 3).join(', ') + ' from your latest test.'));
+      fCopy.appendChild(el('p', 'banner-sub', t('home.focusWeak', { topics: stats.latestWeakTopics.slice(0, 3).join(', ') })));
     } else {
-      fCopy.appendChild(el('p', 'banner-sub', 'A quick 5-question practice test from your notes is enough to build momentum today.'));
+      fCopy.appendChild(el('p', 'banner-sub', t('home.focusDefault')));
     }
     fLeft.appendChild(fCopy);
     focus.appendChild(fLeft);
 
-    var focusBtn = el('button', 'btn-primary', hasWeakFocus ? 'Practice Weak Topics' : 'Create Test');
+    var focusBtn = el('button', 'btn-primary', hasWeakFocus ? t('home.focusWeakBtn') : t('home.focusDefaultBtn'));
     focusBtn.type = 'button';
     focusBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
     focusBtn.addEventListener('click', function () {
@@ -725,7 +758,7 @@
     focus.appendChild(focusBtn);
     stack.appendChild(focus);
 
-    // 6. 3-Column Quick Actions Row
+    // 6. Quick Actions Row
     var quickGrid = el('div', 'quick-grid-3');
 
     var qCreate = el('button', 'quick-card quick-card--primary');
@@ -734,8 +767,8 @@
     qCreateTile.appendChild(svgIcon(ICONS.plus, 18));
     qCreate.appendChild(qCreateTile);
     var qCreateText = el('span');
-    qCreateText.appendChild(el('span', 'quick-card-title', 'Create New Test'));
-    qCreateText.appendChild(el('span', 'quick-card-sub', 'AI-generated practice test'));
+    qCreateText.appendChild(el('span', 'quick-card-title', t('home.quickCreateTitle')));
+    qCreateText.appendChild(el('span', 'quick-card-sub', t('home.quickCreateSub')));
     qCreate.appendChild(qCreateText);
     qCreate.addEventListener('click', function () { handlers.onNavigate('create'); });
     quickGrid.appendChild(qCreate);
@@ -746,8 +779,8 @@
     qPlanTile.appendChild(svgIcon(ICONS.calendar, 18));
     qPlan.appendChild(qPlanTile);
     var qPlanText = el('span');
-    qPlanText.appendChild(el('span', 'quick-card-title', 'Add Exam Date'));
-    qPlanText.appendChild(el('span', 'quick-card-sub', 'Track an upcoming real test'));
+    qPlanText.appendChild(el('span', 'quick-card-title', t('home.quickPlanTitle')));
+    qPlanText.appendChild(el('span', 'quick-card-sub', t('home.quickPlanSub')));
     qPlan.appendChild(qPlanText);
     qPlan.addEventListener('click', function () { handlers.onOpenPlanExam(qPlan); });
     quickGrid.appendChild(qPlan);
@@ -758,8 +791,8 @@
     qHistTile.appendChild(svgIcon(ICONS.clock, 18));
     qHist.appendChild(qHistTile);
     var qHistText = el('span');
-    qHistText.appendChild(el('span', 'quick-card-title', 'View History'));
-    qHistText.appendChild(el('span', 'quick-card-sub', 'Your past practice tests'));
+    qHistText.appendChild(el('span', 'quick-card-title', t('home.quickHistTitle')));
+    qHistText.appendChild(el('span', 'quick-card-sub', t('home.quickHistSub')));
     qHist.appendChild(qHistText);
     qHist.addEventListener('click', function () { handlers.onNavigate('history'); });
     quickGrid.appendChild(qHist);
@@ -770,11 +803,11 @@
     var actHead = el('div', 'section-header-row');
     var actTitle = el('h2', 'section-heading-group');
     actTitle.appendChild(svgIcon(ICONS.trend, 18));
-    actTitle.appendChild(el('span', '', 'Recent Activity'));
+    actTitle.appendChild(el('span', '', t('home.recentTitle')));
     actHead.appendChild(actTitle);
 
     if (vm.history.length > 0) {
-      var viewAllBtn = el('button', 'btn-ghost', 'View all →');
+      var viewAllBtn = el('button', 'btn-ghost', t('home.viewAll'));
       viewAllBtn.type = 'button';
       viewAllBtn.addEventListener('click', function () { handlers.onNavigate('history'); });
       actHead.appendChild(viewAllBtn);
@@ -784,8 +817,8 @@
     var actList = el('div', 'activity-list');
     if (vm.history.length === 0) {
       var empty = el('div', 'empty-state-card');
-      empty.appendChild(el('p', 'banner-title', 'No completed tests yet'));
-      empty.appendChild(el('p', 'banner-sub', 'Create your first practice test from class notes to track scores, streaks, and weak topics.'));
+      empty.appendChild(el('p', 'banner-title', t('home.emptyTitle')));
+      empty.appendChild(el('p', 'banner-sub', t('home.emptySub')));
       actList.appendChild(empty);
     } else {
       vm.history.slice(0, 4).forEach(function (entry) {
@@ -807,60 +840,62 @@
       selectEl.disabled = true;
       var defOpt = document.createElement('option');
       defOpt.value = '';
-      defOpt.textContent = 'Select school level first';
+      defOpt.textContent = t('create.gradeNeedLevel');
       selectEl.appendChild(defOpt);
       return;
     }
     selectEl.disabled = false;
     var anyOpt = document.createElement('option');
     anyOpt.value = '';
-    anyOpt.textContent = 'Choose grade / year (optional)';
+    anyOpt.textContent = t('create.gradeOptional');
     selectEl.appendChild(anyOpt);
+    var lang = app.I18n.getLanguage();
     grades.forEach(function (g) {
       var o = document.createElement('option');
-      o.value = g;
-      o.textContent = g;
-      if (g === selectedGrade) o.selected = true;
+      o.value = g.value;
+      o.textContent = lang === 'sv' ? g.sv : g.en;
+      if (g.value === selectedGrade) o.selected = true;
       selectEl.appendChild(o);
     });
   }
 
   function renderCreateView(state, handlers) {
-    setDocumentTitle('Create Test');
+    setDocumentTitle(t('title.create'));
     updateSidebarNav('create');
 
     var frag = document.createDocumentFragment();
 
-    // 1. Page Header Lockup (matches Reference Image 3: purple sparkle badge + CORE FEATURE + Create Test)
     var header = el('div', 'page-title-lockup');
     var tile = el('span', 'badge-tile badge-tile--purple');
     tile.appendChild(svgIcon(ICONS.sparkle, 20));
     header.appendChild(tile);
 
     var hText = el('div');
-    hText.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', 'Core feature'));
-    hText.appendChild(el('h1', 'view-heading', 'Create Test'));
-    hText.appendChild(el('p', 'view-subline', 'Paste your study material and AI will generate a realistic practice test tailored for you.'));
+    hText.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', t('create.eyebrow')));
+    hText.appendChild(el('h1', 'view-heading', t('create.heading')));
+    hText.appendChild(el('p', 'view-subline', t('create.subline')));
     header.appendChild(hText);
     frag.appendChild(header);
 
-    // 2. Centered Form Wrapper (matches Reference Image 3)
     var centerWrap = el('div', 'create-center-wrap');
 
-    // Resume Banner if active test exists
     if (state.savedSession && state.savedSession.view === 'study') {
       var resume = el('div', 'resume-banner');
       var rText = el('div', 'resume-banner-text');
-      rText.appendChild(el('strong', '', 'Unfinished test saved: '));
-      rText.appendChild(document.createTextNode(state.savedSession.exam.examTitle + ' (' + Object.keys(state.savedSession.answers || {}).length + '/' + state.savedSession.exam.questions.length + ' answered)'));
+      rText.appendChild(el('strong', '', t('create.unfinished')));
+      rText.appendChild(document.createTextNode(t('create.unfinishedMeta', {
+        title: state.savedSession.exam.examTitle,
+        answered: Object.keys(state.savedSession.answers || {}).length,
+        total: state.savedSession.exam.questions.length
+      })));
       resume.appendChild(rText);
 
       var rActions = el('div', 'resume-banner-actions');
-      var rBtn = el('button', 'btn-primary btn-compact', 'Resume Test');
+      var rBtn = el('button', 'btn-primary btn-compact', t('create.resumeBtn'));
       rBtn.type = 'button';
       rBtn.addEventListener('click', handlers.onResumeSession);
       rActions.appendChild(rBtn);
-      var dBtn = el('button', 'btn-ghost', 'Discard');
+      var dBtn = el('button', 'btn-ghost', t('home.discard'));
       dBtn.type = 'button';
       dBtn.addEventListener('click', handlers.onDiscardSession);
       rActions.appendChild(dBtn);
@@ -868,35 +903,32 @@
       centerWrap.appendChild(resume);
     }
 
-    // Compact warm status bar if AI not connected (matches Reference Image 3 warm strip above card)
     if (!state.aiConnected) {
       var alertStrip = el('div', 'create-alert-strip');
       var aLeft = el('div', 'create-alert-left');
       var aIcon = el('span', 'create-alert-icon');
       aIcon.appendChild(svgIcon(ICONS.alertCircle, 17));
       aLeft.appendChild(aIcon);
-      aLeft.appendChild(el('span', '', 'Connect your secret study key to create practice tests'));
+      aLeft.appendChild(el('span', '', t('create.connectStrip')));
       alertStrip.appendChild(aLeft);
 
-      var connBtn = el('button', 'btn-primary btn-compact', 'Connect AI');
+      var connBtn = el('button', 'btn-primary btn-compact', t('home.connectBtn'));
       connBtn.type = 'button';
       connBtn.addEventListener('click', function () { handlers.onOpenConnectAI(connBtn); });
       alertStrip.appendChild(connBtn);
       centerWrap.appendChild(alertStrip);
     }
 
-    // Main Elevated Form Card
     var card = el('section', 'create-form-card');
     var cardHead = el('h2', 'create-card-heading');
     var cardHeadIcon = el('span', 'create-card-heading-icon');
     cardHeadIcon.appendChild(svgIcon(ICONS.doc, 20));
     cardHead.appendChild(cardHeadIcon);
-    cardHead.appendChild(el('span', '', 'Add your study material'));
+    cardHead.appendChild(el('span', '', t('create.cardTitle')));
     card.appendChild(cardHead);
 
-    // Subject Input
     var subjGroup = el('div', 'field-group');
-    var subjLabel = el('label', 'field-label', 'Subject');
+    var subjLabel = el('label', 'field-label', t('create.subjectLabel'));
     subjLabel.setAttribute('for', 'create-subject-input');
     subjGroup.appendChild(subjLabel);
     var subjInput = document.createElement('input');
@@ -904,7 +936,7 @@
     subjInput.type = 'text';
     subjInput.className = 'create-input';
     subjInput.maxLength = 80;
-    subjInput.placeholder = 'e.g. Biology';
+    subjInput.placeholder = t('create.subjectPlaceholder');
     subjInput.value = state.config.subject || '';
     subjInput.addEventListener('input', function () {
       handlers.onConfigChange({ subject: subjInput.value });
@@ -912,21 +944,20 @@
     subjGroup.appendChild(subjInput);
     card.appendChild(subjGroup);
 
-    // 2-Column Row 1: School Level + Grade / Year
     var row1 = el('div', 'form-grid-2');
 
     var levelGroup = el('div', 'field-group');
-    var levelLabel = el('label', 'field-label', 'School level');
+    var levelLabel = el('label', 'field-label', t('create.levelLabel'));
     levelLabel.setAttribute('for', 'create-level-select');
     levelGroup.appendChild(levelLabel);
     var levelSelect = document.createElement('select');
     levelSelect.id = 'create-level-select';
     levelSelect.className = 'create-select';
     [
-      { value: '', label: 'Choose school level' },
-      { value: 'Middle school', label: 'Middle school' },
-      { value: 'High school', label: 'High school' },
-      { value: 'University / College', label: 'University / College' }
+      { value: '', label: t('create.levelChoose') },
+      { value: 'Middle school', label: t('create.levelMiddle') },
+      { value: 'High school', label: t('create.levelHigh') },
+      { value: 'University / College', label: t('create.levelUni') }
     ].forEach(function (optSpec) {
       var opt = document.createElement('option');
       opt.value = optSpec.value;
@@ -938,7 +969,7 @@
     row1.appendChild(levelGroup);
 
     var gradeGroup = el('div', 'field-group');
-    var gradeLabel = el('label', 'field-label', 'Grade / Year');
+    var gradeLabel = el('label', 'field-label', t('create.gradeLabel'));
     gradeLabel.setAttribute('for', 'create-grade-select');
     gradeGroup.appendChild(gradeLabel);
     var gradeSelect = document.createElement('select');
@@ -959,11 +990,10 @@
 
     card.appendChild(row1);
 
-    // 2-Column Row 2: Timer in minutes (optional) + Number of questions
     var row2 = el('div', 'form-grid-2');
 
     var timerGroup = el('div', 'field-group');
-    var timerLabel = el('label', 'field-label', 'Timer in minutes (optional)');
+    var timerLabel = el('label', 'field-label', t('create.timerLabel'));
     timerLabel.setAttribute('for', 'create-timer-input');
     timerGroup.appendChild(timerLabel);
     var timerInput = document.createElement('input');
@@ -972,7 +1002,7 @@
     timerInput.min = '1';
     timerInput.max = '240';
     timerInput.className = 'create-input';
-    timerInput.placeholder = 'e.g. 60';
+    timerInput.placeholder = t('create.timerPlaceholder');
     timerInput.value = state.config.timerMinutes ? String(state.config.timerMinutes) : '';
     timerInput.addEventListener('input', function () {
       var val = parseInt(timerInput.value, 10);
@@ -982,7 +1012,7 @@
     row2.appendChild(timerGroup);
 
     var countGroup = el('div', 'field-group');
-    var countLabel = el('label', 'field-label', 'Number of questions');
+    var countLabel = el('label', 'field-label', t('create.countLabel'));
     countLabel.setAttribute('for', 'create-count-select');
     countGroup.appendChild(countLabel);
     var countSelect = document.createElement('select');
@@ -991,7 +1021,7 @@
     [5, 8, 10, 12, 15].forEach(function (cnt) {
       var opt = document.createElement('option');
       opt.value = String(cnt);
-      opt.textContent = cnt + ' questions';
+      opt.textContent = t('create.countOption', { count: cnt });
       if (state.config.questionCount === cnt) opt.selected = true;
       countSelect.appendChild(opt);
     });
@@ -1003,9 +1033,8 @@
 
     card.appendChild(row2);
 
-    // Study Material Upload Row + Textarea (matches Reference Image 3 "+ Add study material")
     var matGroup = el('div', 'field-group');
-    matGroup.appendChild(el('span', 'field-label', 'Study material'));
+    matGroup.appendChild(el('span', 'field-label', t('create.materialLabel')));
 
     var uploadRow = el('div', 'create-upload-row');
     var fileInput = document.createElement('input');
@@ -1018,17 +1047,17 @@
     var addMatBtn = el('button', 'create-add-btn');
     addMatBtn.type = 'button';
     addMatBtn.appendChild(svgIcon(ICONS.plus, 14));
-    addMatBtn.appendChild(el('span', '', 'Add study material'));
+    addMatBtn.appendChild(el('span', '', t('create.addMaterialBtn')));
     addMatBtn.addEventListener('click', function () { fileInput.click(); });
     uploadRow.appendChild(addMatBtn);
 
-    var sampleBtn = el('button', 'btn-ghost', 'Try sample notes');
+    var sampleBtn = el('button', 'btn-ghost', t('create.sampleBtn'));
     sampleBtn.type = 'button';
     sampleBtn.addEventListener('click', handlers.onLoadSample);
     uploadRow.appendChild(sampleBtn);
 
     if (state.notes && state.notes.trim().length > 0) {
-      var clearBtn = el('button', 'btn-ghost', 'Clear');
+      var clearBtn = el('button', 'btn-ghost', t('create.clearBtn'));
       clearBtn.type = 'button';
       clearBtn.addEventListener('click', handlers.onClearNotes);
       uploadRow.appendChild(clearBtn);
@@ -1038,7 +1067,7 @@
     var ta = document.createElement('textarea');
     ta.id = 'notes-textarea';
     ta.className = 'create-notes-textarea';
-    ta.placeholder = 'Or paste your study material here...';
+    ta.placeholder = t('create.notesPlaceholder');
     ta.value = state.notes;
     matGroup.appendChild(ta);
 
@@ -1048,11 +1077,12 @@
     function updateMeta(val) {
       var trimmed = val.trim();
       var words = trimmed ? trimmed.split(/\s+/).length : 0;
-      countText.textContent = words + (words === 1 ? ' word' : ' words') + ' · ' + val.length + ' characters';
+      var wordLabel = words === 1 ? t('create.wordSingle') : t('create.wordPlural', { count: words });
+      countText.textContent = wordLabel + ' · ' + t('create.charPlural', { count: val.length });
       if (trimmed.length > 0 && trimmed.length < 80) {
-        hintText.textContent = 'Add a bit more detail for stronger questions.';
+        hintText.textContent = t('create.hintShort');
       } else if (val.length > 14000) {
-        hintText.textContent = 'Very long notes may take longer to process.';
+        hintText.textContent = t('create.hintLong');
       } else {
         hintText.textContent = '';
       }
@@ -1073,7 +1103,7 @@
         ta.value = next;
         updateMeta(next);
         handlers.onNotesInput(next);
-        announce('Loaded ' + file.name + ' into study material.', false);
+        announce(t('create.loadedFile', { name: file.name }), false);
       };
       reader.readAsText(file);
       fileInput.value = '';
@@ -1083,13 +1113,12 @@
     matGroup.appendChild(metaRow);
     card.appendChild(matGroup);
 
-    // Format Pills + Primary Create Action
     var submitRow = el('div', 'create-submit-row');
     var formatPills = el('div', 'create-format-pills');
     [
-      { value: 'mixed', label: 'Mixed' },
-      { value: 'multiple_choice', label: 'Multiple choice' },
-      { value: 'short_answer', label: 'Written answer' }
+      { value: 'mixed', label: t('create.mixMixed') },
+      { value: 'multiple_choice', label: t('create.mixMc') },
+      { value: 'short_answer', label: t('create.mixShort') }
     ].forEach(function (item) {
       var opt = el('label', 'pill-option');
       var inp = document.createElement('input');
@@ -1104,7 +1133,7 @@
     });
     submitRow.appendChild(formatPills);
 
-    var createBtn = el('button', 'btn-primary', state.busyMessage ? 'Creating...' : 'Create Practice Test');
+    var createBtn = el('button', 'btn-primary', state.busyMessage ? t('create.creatingBtn') : t('create.submitBtn'));
     createBtn.type = 'button';
     createBtn.disabled = Boolean(state.busyMessage);
     if (!state.busyMessage) createBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
@@ -1118,7 +1147,7 @@
       busyLeft.appendChild(el('span', 'busy-dot'));
       busyLeft.appendChild(el('span', '', state.busyMessage));
       busy.appendChild(busyLeft);
-      var cancelReqBtn = el('button', 'btn-secondary btn-compact', 'Cancel');
+      var cancelReqBtn = el('button', 'btn-secondary btn-compact', t('create.cancel'));
       cancelReqBtn.type = 'button';
       cancelReqBtn.addEventListener('click', handlers.onCancelBusy);
       busy.appendChild(cancelReqBtn);
@@ -1129,13 +1158,13 @@
       errBanner.appendChild(el('span', '', state.errorBanner.message));
       var errActions = el('div', 'banner-actions');
       if (state.errorBanner.retryAction) {
-        var retryBtn = el('button', 'btn-secondary btn-compact', 'Try Again');
+        var retryBtn = el('button', 'btn-secondary btn-compact', t('create.tryAgain'));
         retryBtn.type = 'button';
         retryBtn.addEventListener('click', state.errorBanner.retryAction);
         errActions.appendChild(retryBtn);
       }
       if (state.errorBanner.openSettings) {
-        var settingsBtn = el('button', 'btn-secondary btn-compact', 'Check AI Settings');
+        var settingsBtn = el('button', 'btn-secondary btn-compact', t('create.checkSettings'));
         settingsBtn.type = 'button';
         settingsBtn.addEventListener('click', function () { handlers.onOpenConnectAI(settingsBtn); });
         errActions.appendChild(settingsBtn);
@@ -1163,14 +1192,14 @@
       return item.type === 'multiple_choice' ? typeof a.selectedIndex === 'number' : Boolean(a.text && a.text.trim());
     }).length;
 
-    setDocumentTitle('Question ' + (state.currentIndex + 1) + ' of ' + total);
+    setDocumentTitle(t('title.study', { current: state.currentIndex + 1, total: total }));
     updateSidebarNav('create');
 
     var frag = document.createDocumentFragment();
     var top = el('div', 'study-top-row');
     var titleWrap = el('div', 'study-title-wrap');
     if (state.isReDrill) {
-      titleWrap.appendChild(el('span', 'mode-badge', 'Weak-topic re-drill'));
+      titleWrap.appendChild(el('span', 'mode-badge', t('study.reDrillBadge')));
     }
     titleWrap.appendChild(el('h1', 'view-heading', exam.examTitle));
     top.appendChild(titleWrap);
@@ -1179,23 +1208,22 @@
     if (typeof state.timerEndsAt === 'number') {
       var rem = state.timerEndsAt - Date.now();
       var timerPill = el('span', 'study-timer-pill' + (rem <= 60000 ? ' study-timer-pill--low' : ''),
-        rem > 0 ? formatCountdownMs(rem) + ' left' : 'Time up (00:00)');
+        rem > 0 ? t('study.timeLeft', { time: formatCountdownMs(rem) }) : t('study.timeUp'));
       timerPill.id = 'study-timer-pill';
       topActions.appendChild(timerPill);
     }
 
-    var backBtn = el('button', 'btn-secondary btn-compact', 'Save & exit');
+    var backBtn = el('button', 'btn-secondary btn-compact', t('study.saveExit'));
     backBtn.type = 'button';
     backBtn.addEventListener('click', handlers.onBackToNotes);
     topActions.appendChild(backBtn);
     top.appendChild(topActions);
     frag.appendChild(top);
 
-    // Progress bar + Question nav strip
     var progBlock = el('div', 'progress-block');
     var progMeta = el('div', 'progress-meta');
-    progMeta.appendChild(el('span', '', 'Question ' + (state.currentIndex + 1) + ' of ' + total));
-    progMeta.appendChild(el('span', '', answeredCount + ' of ' + total + ' answered'));
+    progMeta.appendChild(el('span', '', t('study.qProgress', { current: state.currentIndex + 1, total: total })));
+    progMeta.appendChild(el('span', '', t('study.aProgress', { answered: answeredCount, total: total })));
     progBlock.appendChild(progMeta);
 
     var progTrack = el('div', 'progress-track');
@@ -1206,7 +1234,7 @@
 
     var navStrip = el('div', 'question-nav-strip');
     navStrip.setAttribute('role', 'navigation');
-    navStrip.setAttribute('aria-label', 'Question navigation');
+    navStrip.setAttribute('aria-label', t('study.qNavAria'));
     exam.questions.forEach(function (item, idx) {
       var dot = el('button', 'q-dot', String(idx + 1));
       dot.type = 'button';
@@ -1217,7 +1245,7 @@
       else if (itemAns && (typeof itemAns.selectedIndex === 'number' || (itemAns.text && itemAns.text.trim()))) {
         dot.setAttribute('data-state', 'answered');
       }
-      dot.setAttribute('aria-label', 'Question ' + (idx + 1));
+      dot.setAttribute('aria-label', t('study.qLabelAria', { num: idx + 1 }));
       dot.addEventListener('click', function () { handlers.onSelectQuestion(idx); });
       navStrip.appendChild(dot);
     });
@@ -1227,7 +1255,7 @@
     var sheet = el('section', 'workspace-sheet');
     var meta = el('div', 'question-meta-row');
     meta.appendChild(el('span', 'topic-chip', q.topicTag));
-    meta.appendChild(el('span', 'type-label', q.type === 'multiple_choice' ? 'Multiple choice' : 'Written answer'));
+    meta.appendChild(el('span', 'type-label', q.type === 'multiple_choice' ? t('study.typeMc') : t('study.typeShort')));
     sheet.appendChild(meta);
 
     sheet.appendChild(el('h2', 'question-prompt', q.prompt));
@@ -1264,8 +1292,8 @@
           main.appendChild(el('span', '', opt));
           li.appendChild(main);
 
-          if (isCorrectOpt) li.appendChild(el('span', 'mc-tag', 'Correct answer'));
-          else if (isSelectedOpt) li.appendChild(el('span', 'mc-tag', 'Your choice'));
+          if (isCorrectOpt) li.appendChild(el('span', 'mc-tag', t('study.correctOpt')));
+          else if (isSelectedOpt) li.appendChild(el('span', 'mc-tag', t('study.yourChoice')));
           reviewList.appendChild(li);
         });
         sheet.appendChild(reviewList);
@@ -1273,14 +1301,14 @@
     } else {
       if (!grade) {
         var sa = el('div', 'sa-block');
-        var saLabel = el('label', 'field-label', 'Your written answer');
+        var saLabel = el('label', 'field-label', t('study.writtenLabel'));
         saLabel.setAttribute('for', 'sa-input-' + q.id);
         sa.appendChild(saLabel);
 
         var ta = document.createElement('textarea');
         ta.id = 'sa-input-' + q.id;
         ta.className = 'text-input answer-textarea';
-        ta.placeholder = 'Write your answer in your own words based on your notes...';
+        ta.placeholder = t('study.writtenPlaceholder');
         ta.value = ans.text || '';
         ta.disabled = Boolean(state.busyMessage);
         ta.addEventListener('input', function () { handlers.onShortAnswerInput(q.id, ta.value); });
@@ -1288,8 +1316,8 @@
         sheet.appendChild(sa);
       } else {
         var subBox = el('div', 'sa-submitted-box');
-        subBox.appendChild(el('strong', '', 'Your answer: '));
-        subBox.appendChild(document.createTextNode(grade.studentAnswer ? grade.studentAnswer : '(No answer written)'));
+        subBox.appendChild(el('strong', '', t('study.yourAnswer')));
+        subBox.appendChild(document.createTextNode(grade.studentAnswer ? grade.studentAnswer : t('study.noAnswer')));
         sheet.appendChild(subBox);
       }
     }
@@ -1297,10 +1325,10 @@
     if (grade) {
       var feedback = el('div', 'feedback-panel feedback-panel--' + grade.verdict);
       var fHead = el('div', 'feedback-head');
-      var statusLabel = grade.verdict === 'correct' ? 'Correct'
-        : grade.verdict === 'partial' ? 'Partially correct' : 'Needs review';
+      var statusLabel = grade.verdict === 'correct' ? t('study.verdictCorrect')
+        : grade.verdict === 'partial' ? t('study.verdictPartial') : t('study.verdictIncorrect');
       fHead.appendChild(el('span', 'feedback-status', statusLabel));
-      fHead.appendChild(el('span', 'feedback-points', app.Grader.formatPoints(grade.score) + ' / 1 pt'));
+      fHead.appendChild(el('span', 'feedback-points', t('study.ptsLabel', { pts: app.Grader.formatPoints(grade.score) })));
       feedback.appendChild(fHead);
 
       feedback.appendChild(el('p', 'feedback-copy', grade.feedback || q.explanation));
@@ -1312,7 +1340,7 @@
           var cols = el('div', 'rubric-columns');
           if (hasMatched) {
             var c1 = el('div');
-            c1.appendChild(el('p', 'rubric-heading', 'What you included'));
+            c1.appendChild(el('p', 'rubric-heading', t('study.included')));
             var ul1 = el('ul', 'rubric-list');
             grade.matchedPoints.forEach(function (pt) { ul1.appendChild(el('li', '', pt)); });
             c1.appendChild(ul1);
@@ -1320,7 +1348,7 @@
           }
           if (hasMissing) {
             var c2 = el('div');
-            c2.appendChild(el('p', 'rubric-heading', 'Key points to add'));
+            c2.appendChild(el('p', 'rubric-heading', t('study.missing')));
             var ul2 = el('ul', 'rubric-list');
             grade.missingPoints.forEach(function (pt) { ul2.appendChild(el('li', '', pt)); });
             c2.appendChild(ul2);
@@ -1331,7 +1359,7 @@
 
         if (grade.verdict !== 'correct' && grade.correctedAnswer) {
           var modelP = el('p', 'feedback-copy');
-          modelP.appendChild(el('strong', '', 'Suggested answer: '));
+          modelP.appendChild(el('strong', '', t('study.suggested')));
           modelP.appendChild(document.createTextNode(grade.correctedAnswer));
           feedback.appendChild(modelP);
         }
@@ -1339,7 +1367,7 @@
 
       if (q.sourceExcerpt) {
         var quote = el('p', 'source-quote');
-        quote.appendChild(el('strong', '', 'From your notes: '));
+        quote.appendChild(el('strong', '', t('study.fromNotes')));
         quote.appendChild(document.createTextNode('“' + q.sourceExcerpt + '”'));
         feedback.appendChild(quote);
       }
@@ -1356,7 +1384,7 @@
       bLeft.appendChild(el('span', 'busy-dot'));
       bLeft.appendChild(el('span', '', state.busyMessage));
       busy.appendChild(bLeft);
-      var cancelBtn = el('button', 'btn-secondary btn-compact', 'Cancel');
+      var cancelBtn = el('button', 'btn-secondary btn-compact', t('create.cancel'));
       cancelBtn.type = 'button';
       cancelBtn.addEventListener('click', handlers.onCancelBusy);
       busy.appendChild(cancelBtn);
@@ -1367,7 +1395,7 @@
       err.appendChild(el('span', '', state.errorBanner.message));
       var errActs = el('div', 'banner-actions');
       if (state.errorBanner.retryAction) {
-        var rBtn = el('button', 'btn-secondary btn-compact', 'Try Again');
+        var rBtn = el('button', 'btn-secondary btn-compact', t('create.tryAgain'));
         rBtn.type = 'button';
         rBtn.addEventListener('click', state.errorBanner.retryAction);
         errActs.appendChild(rBtn);
@@ -1379,21 +1407,21 @@
     var footer = el('div', 'study-footer');
     var nav = el('div', 'study-nav-pair');
     if (state.currentIndex > 0) {
-      var prev = el('button', 'btn-secondary', 'Previous');
+      var prev = el('button', 'btn-secondary', t('study.prev'));
       prev.type = 'button';
       prev.disabled = Boolean(state.busyMessage);
       prev.addEventListener('click', function () { handlers.onSelectQuestion(state.currentIndex - 1); });
       nav.appendChild(prev);
     }
     if (!grade) {
-      var check = el('button', 'btn-primary', 'Check Answer');
+      var check = el('button', 'btn-primary', t('study.check'));
       check.type = 'button';
       check.disabled = Boolean(state.busyMessage);
       check.addEventListener('click', function () { handlers.onCheckAnswer(q.id); });
       nav.appendChild(check);
     }
     if (state.currentIndex < total - 1) {
-      var next = el('button', 'btn-secondary', 'Next');
+      var next = el('button', 'btn-secondary', t('study.next'));
       next.type = 'button';
       next.disabled = Boolean(state.busyMessage);
       next.addEventListener('click', function () { handlers.onSelectQuestion(state.currentIndex + 1); });
@@ -1401,7 +1429,7 @@
     }
     footer.appendChild(nav);
 
-    var fin = el('button', 'btn-primary', 'Finish & See Results');
+    var fin = el('button', 'btn-primary', t('study.finish'));
     fin.type = 'button';
     fin.disabled = Boolean(state.busyMessage);
     fin.addEventListener('click', handlers.onFinishTest);
@@ -1414,19 +1442,19 @@
   }
 
   function renderResultsView(state, summary, handlers) {
-    setDocumentTitle('Results');
+    setDocumentTitle(t('title.results'));
     updateSidebarNav(state.viewingHistoryId ? 'history' : 'create');
 
     var frag = document.createDocumentFragment();
     var topRow = el('div', 'page-header-row');
     var titleWrap = el('div');
     if (state.isReDrill) {
-      titleWrap.appendChild(el('span', 'mode-badge', 'Weak-topic re-drill'));
+      titleWrap.appendChild(el('span', 'mode-badge', t('study.reDrillBadge')));
     }
-    titleWrap.appendChild(el('h1', 'view-heading', state.exam.examTitle + ' — Results'));
+    titleWrap.appendChild(el('h1', 'view-heading', state.exam.examTitle + t('results.titleSuffix')));
     topRow.appendChild(titleWrap);
 
-    var backBtn = el('button', 'btn-secondary btn-compact', state.viewingHistoryId ? 'Back to History' : 'Back to Home');
+    var backBtn = el('button', 'btn-secondary btn-compact', state.viewingHistoryId ? t('results.backHistory') : t('results.backHome'));
     backBtn.type = 'button';
     backBtn.addEventListener('click', function () {
       handlers.onNavigate(state.viewingHistoryId ? 'history' : 'home');
@@ -1442,46 +1470,55 @@
     heroLeft.appendChild(el('span', 'grade-badge ' + gradeTone, summary.letterGrade));
     var scoreWrap = el('div');
     scoreWrap.appendChild(el('p', 'score-main', summary.percentage + '%'));
-    scoreWrap.appendChild(el('p', 'view-subline', app.Grader.formatPoints(summary.totalPoints) + ' / ' + app.Grader.formatPoints(summary.maxPoints) + ' points'));
+    scoreWrap.appendChild(el('p', 'view-subline', t('results.points', {
+      pts: app.Grader.formatPoints(summary.totalPoints),
+      max: app.Grader.formatPoints(summary.maxPoints)
+    })));
     heroLeft.appendChild(scoreWrap);
     hero.appendChild(heroLeft);
 
     var breakdown = el('div', 'score-breakdown');
     if (summary.mcStats.count > 0) {
-      breakdown.appendChild(el('span', '', 'Multiple choice: ' + app.Grader.formatPoints(summary.mcStats.earned) + ' / ' + summary.mcStats.count));
+      breakdown.appendChild(el('span', '', t('results.mcSplit', {
+        earned: app.Grader.formatPoints(summary.mcStats.earned),
+        count: summary.mcStats.count
+      })));
     }
     if (summary.saStats.count > 0) {
-      breakdown.appendChild(el('span', '', 'Written answers: ' + app.Grader.formatPoints(summary.saStats.earned) + ' / ' + summary.saStats.count));
+      breakdown.appendChild(el('span', '', t('results.saSplit', {
+        earned: app.Grader.formatPoints(summary.saStats.earned),
+        count: summary.saStats.count
+      })));
     }
     hero.appendChild(breakdown);
     sheet.appendChild(hero);
 
-    sheet.appendChild(el('h2', 'section-title', 'Topic breakdown'));
+    sheet.appendChild(el('h2', 'section-title', t('results.topicTitle')));
     var topicList = el('ul', 'topic-list');
     var barFills = [];
-    summary.topicMastery.forEach(function (t) {
+    summary.topicMastery.forEach(function (tm) {
       var li = el('li', 'topic-row');
       var top = el('div', 'topic-row-top');
-      top.appendChild(el('span', 'topic-name', t.topicTag));
+      top.appendChild(el('span', 'topic-name', tm.topicTag));
 
       var right = el('span', 'topic-score-group');
-      right.appendChild(el('span', '', app.Grader.formatPoints(t.earnedPoints) + '/' + t.questionCount + ' (' + t.percentage + '%)'));
-      right.appendChild(el('span', 'status-badge ' + (t.needsPractice ? 'status-badge--weak' : 'status-badge--strong'), t.needsPractice ? 'Needs practice' : 'Strong'));
+      right.appendChild(el('span', '', app.Grader.formatPoints(tm.earnedPoints) + '/' + tm.questionCount + ' (' + tm.percentage + '%)'));
+      right.appendChild(el('span', 'status-badge ' + (tm.needsPractice ? 'status-badge--weak' : 'status-badge--strong'), tm.needsPractice ? t('results.needsPractice') : t('results.strong')));
       top.appendChild(right);
       li.appendChild(top);
 
       var track = el('div', 'topic-bar-track');
-      var fill = el('div', 'topic-bar-fill' + (t.needsPractice ? ' topic-bar-fill--weak' : ''));
+      var fill = el('div', 'topic-bar-fill' + (tm.needsPractice ? ' topic-bar-fill--weak' : ''));
       track.appendChild(fill);
       li.appendChild(track);
-      barFills.push({ node: fill, ratio: t.percentage / 100 });
+      barFills.push({ node: fill, ratio: tm.percentage / 100 });
       topicList.appendChild(li);
     });
     sheet.appendChild(topicList);
 
     var actions = el('div', 'results-actions');
     if (summary.weakTopics.length > 0 && state.notes && state.notes.trim()) {
-      var reDrillBtn = el('button', 'btn-primary', 'Practice Weak Topics (' + summary.weakTopics.length + ')');
+      var reDrillBtn = el('button', 'btn-primary', t('results.practiceWeak', { count: summary.weakTopics.length }));
       reDrillBtn.type = 'button';
       reDrillBtn.addEventListener('click', function () {
         handlers.onStartReDrill(summary.weakTopics.map(function (w) { return w.topicTag; }));
@@ -1489,12 +1526,12 @@
       actions.appendChild(reDrillBtn);
     }
 
-    var newBtn = el('button', summary.weakTopics.length > 0 ? 'btn-secondary' : 'btn-primary', 'Create New Test');
+    var newBtn = el('button', summary.weakTopics.length > 0 ? 'btn-secondary' : 'btn-primary', t('results.newTest'));
     newBtn.type = 'button';
     newBtn.addEventListener('click', function () { handlers.onNavigate('create'); });
     actions.appendChild(newBtn);
 
-    var histBtn = el('button', 'btn-secondary', 'View History');
+    var histBtn = el('button', 'btn-secondary', t('results.viewHistory'));
     histBtn.type = 'button';
     histBtn.addEventListener('click', function () { handlers.onNavigate('history'); });
     actions.appendChild(histBtn);
@@ -1508,7 +1545,7 @@
     }
 
     var details = el('details', 'review-details');
-    details.appendChild(el('summary', 'review-summary-toggle', 'Review all ' + state.exam.questions.length + ' questions'));
+    details.appendChild(el('summary', 'review-summary-toggle', t('results.reviewAll', { count: state.exam.questions.length })));
     var items = el('div', 'review-items');
     state.exam.questions.forEach(function (q, idx) {
       var g = state.grades[q.id];
@@ -1516,8 +1553,10 @@
       var head = el('div', 'review-card-head');
       head.appendChild(el('strong', '', 'Q' + (idx + 1) + ' · ' + q.topicTag));
       var verdictText = g
-        ? (g.verdict === 'correct' ? 'Correct' : g.verdict === 'partial' ? 'Partial (' + app.Grader.formatPoints(g.score) + '/1)' : 'Incorrect')
-        : 'Not answered';
+        ? (g.verdict === 'correct' ? t('study.verdictCorrect')
+          : g.verdict === 'partial' ? t('results.partialScore', { score: app.Grader.formatPoints(g.score) })
+          : t('study.verdictIncorrect'))
+        : t('results.notAnswered');
       head.appendChild(el('span', '', verdictText));
       card.appendChild(head);
       card.appendChild(el('p', 'activity-title', q.prompt));
@@ -1525,24 +1564,24 @@
       if (q.type === 'multiple_choice') {
         var selText = g && typeof g.selectedIndex === 'number' && q.options[g.selectedIndex]
           ? LETTERS[g.selectedIndex] + '. ' + q.options[g.selectedIndex]
-          : 'None selected';
+          : t('results.noneSelected');
         var ansLine = el('p', 'feedback-copy');
-        ansLine.appendChild(el('strong', '', 'Your choice: '));
+        ansLine.appendChild(el('strong', '', t('study.yourChoice') + ': '));
         ansLine.appendChild(document.createTextNode(selText + ' · '));
-        ansLine.appendChild(el('strong', '', 'Correct: '));
+        ansLine.appendChild(el('strong', '', t('results.correctPrefix')));
         ansLine.appendChild(document.createTextNode(LETTERS[q.correctIndex] + '. ' + q.options[q.correctIndex]));
         card.appendChild(ansLine);
       } else {
         var saLine = el('p', 'feedback-copy');
-        saLine.appendChild(el('strong', '', 'Your answer: '));
-        saLine.appendChild(document.createTextNode((g && g.studentAnswer) ? g.studentAnswer : '(No answer written)'));
+        saLine.appendChild(el('strong', '', t('study.yourAnswer')));
+        saLine.appendChild(document.createTextNode((g && g.studentAnswer) ? g.studentAnswer : t('study.noAnswer')));
         card.appendChild(saLine);
       }
 
       card.appendChild(el('p', 'feedback-copy', (g && g.feedback) || q.explanation));
       if (q.sourceExcerpt) {
         var qCite = el('p', 'source-quote');
-        qCite.appendChild(el('strong', '', 'From your notes: '));
+        qCite.appendChild(el('strong', '', t('study.fromNotes')));
         qCite.appendChild(document.createTextNode('“' + q.sourceExcerpt + '”'));
         card.appendChild(qCite);
       }
@@ -1558,7 +1597,7 @@
   }
 
   function renderHistoryView(vm, handlers) {
-    setDocumentTitle('History');
+    setDocumentTitle(t('title.history'));
     updateSidebarNav('history');
 
     var frag = document.createDocumentFragment();
@@ -1570,14 +1609,14 @@
     tile.appendChild(svgIcon(ICONS.clock, 20));
     lockup.appendChild(tile);
     var titleCol = el('div');
-    titleCol.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', 'Archive'));
-    titleCol.appendChild(el('h1', 'view-heading', 'Test History'));
-    titleCol.appendChild(el('p', 'view-subline', 'Review completed tests stored on this device or drill weak topics again.'));
+    titleCol.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', t('history.eyebrow')));
+    titleCol.appendChild(el('h1', 'view-heading', t('history.title')));
+    titleCol.appendChild(el('p', 'view-subline', t('history.sub')));
     lockup.appendChild(titleCol);
     head.appendChild(lockup);
 
     if (vm.history.length > 0) {
-      var clearAll = el('button', 'btn-danger-ghost btn-compact', 'Clear History');
+      var clearAll = el('button', 'btn-danger-ghost btn-compact', t('history.clearAll'));
       clearAll.type = 'button';
       clearAll.addEventListener('click', handlers.onClearHistory);
       head.appendChild(clearAll);
@@ -1586,9 +1625,9 @@
 
     if (vm.history.length === 0) {
       var empty = el('div', 'empty-state-card');
-      empty.appendChild(el('p', 'banner-title', 'Your history is empty'));
-      empty.appendChild(el('p', 'banner-sub', 'Once you finish a practice test, your score, feedback, and topic breakdown appear here.'));
-      var cta = el('button', 'btn-primary', 'Create Practice Test');
+      empty.appendChild(el('p', 'banner-title', t('history.emptyTitle')));
+      empty.appendChild(el('p', 'banner-sub', t('history.emptySub')));
+      var cta = el('button', 'btn-primary', t('results.newTest'));
       cta.type = 'button';
       cta.addEventListener('click', function () { handlers.onNavigate('create'); });
       empty.appendChild(cta);
@@ -1611,17 +1650,17 @@
 
         var actions = el('div', 'history-item-actions');
         if (entry.summary.weakTopics && entry.summary.weakTopics.length > 0 && entry.notes) {
-          var drillBtn = el('button', 'btn-secondary btn-compact', 'Practice Weak Topics');
+          var drillBtn = el('button', 'btn-secondary btn-compact', t('home.focusWeakBtn'));
           drillBtn.type = 'button';
           drillBtn.addEventListener('click', function () { handlers.onReDrillFromHistory(entry.id); });
           actions.appendChild(drillBtn);
         }
-        var revBtn = el('button', 'btn-primary btn-compact', 'Review');
+        var revBtn = el('button', 'btn-primary btn-compact', t('history.review'));
         revBtn.type = 'button';
         revBtn.addEventListener('click', function () { handlers.onOpenHistoryEntry(entry.id); });
         actions.appendChild(revBtn);
 
-        var delBtn = el('button', 'btn-ghost', 'Remove');
+        var delBtn = el('button', 'btn-ghost', t('history.remove'));
         delBtn.type = 'button';
         delBtn.addEventListener('click', function () { handlers.onDeleteHistoryEntry(entry.id); });
         actions.appendChild(delBtn);
@@ -1638,7 +1677,7 @@
   }
 
   function renderStatsView(vm, handlers) {
-    setDocumentTitle('Statistics');
+    setDocumentTitle(t('title.stats'));
     updateSidebarNav('stats');
 
     var stats = vm.stats;
@@ -1651,9 +1690,9 @@
     tile.appendChild(svgIcon(ICONS.chart, 20));
     lockup.appendChild(tile);
     var titleCol = el('div');
-    titleCol.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', 'Overview'));
-    titleCol.appendChild(el('h1', 'view-heading', 'Your Progress'));
-    titleCol.appendChild(el('p', 'view-subline', 'Follow your growth over time — tests, averages, and study habits.'));
+    titleCol.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', t('stats.eyebrow')));
+    titleCol.appendChild(el('h1', 'view-heading', t('stats.title')));
+    titleCol.appendChild(el('p', 'view-subline', t('stats.sub')));
     lockup.appendChild(titleCol);
     head.appendChild(lockup);
     stack.appendChild(head);
@@ -1662,32 +1701,32 @@
 
     var c1 = el('article', 'kpi-card kpi-card--green');
     var h1 = el('div', 'kpi-card-head');
-    h1.appendChild(el('span', 'kpi-label', 'Total Tests'));
+    h1.appendChild(el('span', 'kpi-label', t('stats.totalTests')));
     var i1 = el('span', 'kpi-icon-circle kpi-icon-circle--green');
     i1.appendChild(svgIcon(ICONS.book, 17));
     h1.appendChild(i1);
     c1.appendChild(h1);
     c1.appendChild(el('p', 'kpi-value', String(stats.totalTests)));
-    c1.appendChild(el('p', 'kpi-sub', stats.totalTests === 1 ? 'Completed test' : 'Completed tests'));
+    c1.appendChild(el('p', 'kpi-sub', stats.totalTests === 1 ? t('stats.completedSingle') : t('stats.completedPlural')));
     grid.appendChild(c1);
 
     var c2 = el('article', 'kpi-card kpi-card--purple');
     var h2 = el('div', 'kpi-card-head');
-    h2.appendChild(el('span', 'kpi-label', 'Average Score'));
+    h2.appendChild(el('span', 'kpi-label', t('stats.avgScore')));
     var i2 = el('span', 'kpi-icon-circle kpi-icon-circle--purple');
     i2.appendChild(svgIcon(ICONS.ribbon, 17));
     h2.appendChild(i2);
     c2.appendChild(h2);
     c2.appendChild(el('p', 'kpi-value', stats.totalTests > 0 ? stats.averageScore + '%' : '—'));
-    var avgNote = stats.totalTests === 0 ? 'No tests yet'
-      : stats.averageScore >= 85 ? 'Strong mastery'
-      : stats.averageScore >= 65 ? 'Good progress' : 'Room to improve';
+    var avgNote = stats.totalTests === 0 ? t('stats.noTestsYet')
+      : stats.averageScore >= 85 ? t('stats.avgStrong')
+      : stats.averageScore >= 65 ? t('stats.avgGood') : t('stats.avgImprove');
     c2.appendChild(el('p', 'kpi-sub', avgNote));
     grid.appendChild(c2);
 
     var c3 = el('article', 'kpi-card kpi-card--orange');
     var h3 = el('div', 'kpi-card-head');
-    h3.appendChild(el('span', 'kpi-label', 'Streak'));
+    h3.appendChild(el('span', 'kpi-label', t('home.streakLabel')));
     var i3 = el('span', 'kpi-icon-circle kpi-icon-circle--orange');
     i3.appendChild(svgIcon(ICONS.flame, 17));
     h3.appendChild(i3);
@@ -1696,12 +1735,12 @@
     sRow.appendChild(el('span', 'kpi-value', String(stats.streakDays)));
     sRow.appendChild(el('span', 'kpi-unit', 'd'));
     c3.appendChild(sRow);
-    c3.appendChild(el('p', 'kpi-sub', stats.streakDays > 0 ? 'Consecutive days' : 'Start today'));
+    c3.appendChild(el('p', 'kpi-sub', stats.streakDays > 0 ? t('stats.streakDaysSub') : t('home.streakStart')));
     grid.appendChild(c3);
 
     var c4 = el('article', 'kpi-card kpi-card--blue');
     var h4 = el('div', 'kpi-card-head');
-    h4.appendChild(el('span', 'kpi-label', 'Weekly Goal'));
+    h4.appendChild(el('span', 'kpi-label', t('home.weeklyLabel')));
     var i4 = el('span', 'kpi-icon-circle kpi-icon-circle--blue');
     i4.appendChild(svgIcon(ICONS.target, 17));
     h4.appendChild(i4);
@@ -1723,23 +1762,23 @@
     subjTile.appendChild(svgIcon(ICONS.trend, 20));
     subjCard.appendChild(subjTile);
     var subjText = el('div');
-    subjText.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', 'Most Practiced Topic'));
-    subjText.appendChild(el('p', 'banner-title', stats.topSubject || 'Complete a practice test to unlock'));
+    subjText.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', t('stats.topTopicLabel')));
+    subjText.appendChild(el('p', 'banner-title', stats.topSubject || t('stats.topTopicEmpty')));
     subjCard.appendChild(subjText);
     stack.appendChild(subjCard);
 
     var actHead = el('div', 'section-header-row');
     var actTitle = el('h2', 'section-heading-group');
     actTitle.appendChild(svgIcon(ICONS.book, 18));
-    actTitle.appendChild(el('span', '', 'Recent Activity'));
+    actTitle.appendChild(el('span', '', t('stats.recentTitle')));
     actHead.appendChild(actTitle);
     stack.appendChild(actHead);
 
     var actList = el('div', 'activity-list');
     if (vm.history.length === 0) {
       var empty = el('div', 'empty-state-card');
-      empty.appendChild(el('p', 'banner-title', 'No practice activity recorded yet'));
-      empty.appendChild(el('p', 'banner-sub', 'Your completed practice tests and subject breakdown will appear here.'));
+      empty.appendChild(el('p', 'banner-title', t('stats.emptyTitle')));
+      empty.appendChild(el('p', 'banner-sub', t('stats.emptySub')));
       actList.appendChild(empty);
     } else {
       vm.history.slice(0, 6).forEach(function (entry) {

@@ -192,6 +192,10 @@
 
   function clearHistory() { safeRemove(HISTORY_KEY); return []; }
 
+  function normalizeLanguagePref(val) {
+    return val === 'sv' || val === 'en' ? val : 'auto';
+  }
+
   function getMeta() {
     var raw = safeRead(META_KEY);
     var fallback = {
@@ -199,6 +203,7 @@
       sidebarCollapsed: false,
       notesDraft: '',
       userName: '',
+      language: 'auto',
       weeklyGoalTarget: DEFAULT_WEEKLY_GOAL
     };
     if (!raw) return fallback;
@@ -217,6 +222,7 @@
         sidebarCollapsed: Boolean(parsed.sidebarCollapsed),
         notesDraft: typeof parsed.notesDraft === 'string' ? parsed.notesDraft : '',
         userName: typeof parsed.userName === 'string' ? parsed.userName.trim().slice(0, 40) : '',
+        language: normalizeLanguagePref(parsed.language),
         weeklyGoalTarget: goal
       };
     } catch (_err) { return fallback; }
@@ -231,6 +237,7 @@
       sidebarCollapsed: patch.hasOwnProperty('sidebarCollapsed') ? Boolean(patch.sidebarCollapsed) : current.sidebarCollapsed,
       notesDraft: patch.hasOwnProperty('notesDraft') ? String(patch.notesDraft || '') : current.notesDraft,
       userName: patch.hasOwnProperty('userName') ? String(patch.userName || '').trim().slice(0, 40) : current.userName,
+      language: patch.hasOwnProperty('language') ? normalizeLanguagePref(patch.language) : current.language,
       weeklyGoalTarget: goal
     };
     safeWrite(META_KEY, JSON.stringify(next));
