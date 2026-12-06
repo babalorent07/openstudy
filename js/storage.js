@@ -9,6 +9,11 @@
   var DEFAULT_WEEKLY_GOAL = 5;
 
   var PROVIDER_DEFAULTS = {
+    openrouter: {
+      label: 'OpenRouter',
+      defaultModel: 'google/gemini-2.5-flash',
+      defaultBaseUrl: 'https://openrouter.ai/api/v1/chat/completions'
+    },
     gemini: {
       label: 'Google Gemini',
       defaultModel: 'gemini-2.5-flash',
@@ -44,7 +49,7 @@
   }
 
   function isValidProvider(provider) {
-    return provider === 'gemini' || provider === 'openai' || provider === 'compatible';
+    return provider === 'openrouter' || provider === 'gemini' || provider === 'openai' || provider === 'compatible';
   }
 
   function getAIConfig() {
@@ -196,6 +201,10 @@
     return val === 'sv' || val === 'en' ? val : 'auto';
   }
 
+  function normalizeThemePref(val) {
+    return val === 'light' || val === 'dark' ? val : 'auto';
+  }
+
   function getMeta() {
     var raw = safeRead(META_KEY);
     var fallback = {
@@ -204,6 +213,7 @@
       notesDraft: '',
       userName: '',
       language: 'auto',
+      theme: 'auto',
       weeklyGoalTarget: DEFAULT_WEEKLY_GOAL
     };
     if (!raw) return fallback;
@@ -223,6 +233,7 @@
         notesDraft: typeof parsed.notesDraft === 'string' ? parsed.notesDraft : '',
         userName: typeof parsed.userName === 'string' ? parsed.userName.trim().slice(0, 40) : '',
         language: normalizeLanguagePref(parsed.language),
+        theme: normalizeThemePref(parsed.theme),
         weeklyGoalTarget: goal
       };
     } catch (_err) { return fallback; }
@@ -238,6 +249,7 @@
       notesDraft: patch.hasOwnProperty('notesDraft') ? String(patch.notesDraft || '') : current.notesDraft,
       userName: patch.hasOwnProperty('userName') ? String(patch.userName || '').trim().slice(0, 40) : current.userName,
       language: patch.hasOwnProperty('language') ? normalizeLanguagePref(patch.language) : current.language,
+      theme: patch.hasOwnProperty('theme') ? normalizeThemePref(patch.theme) : current.theme,
       weeklyGoalTarget: goal
     };
     safeWrite(META_KEY, JSON.stringify(next));

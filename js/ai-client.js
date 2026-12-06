@@ -202,20 +202,28 @@
           }
         };
       } else {
-        var openAIBase = config.provider === 'openai'
-          ? (config.baseUrl || app.Storage.PROVIDER_DEFAULTS.openai.defaultBaseUrl)
-          : config.baseUrl;
+        var providerDefaults = app.Storage.PROVIDER_DEFAULTS[config.provider] || app.Storage.PROVIDER_DEFAULTS.compatible;
+        var openAIBase = config.provider === 'compatible'
+          ? config.baseUrl
+          : (config.baseUrl || providerDefaults.defaultBaseUrl);
         openAIBase = (openAIBase || '').replace(/\/+$/, '');
         if (!isValidHttpUrl(openAIBase)) {
           throw new StudyAIError('config', tr('err.needCompatUrl', 'Add a valid web address for your compatible AI service in Advanced options.'), true);
+        }
+        var headers = {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + config.apiKey
+        };
+        if (config.provider === 'openrouter') {
+          headers['X-Title'] = 'OpenStudy';
         }
         req = {
           url: openAIBase,
           init: {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + config.apiKey },
+            headers: headers,
             body: JSON.stringify({
-              model: config.model || app.Storage.PROVIDER_DEFAULTS[config.provider].defaultModel,
+              model: config.model || providerDefaults.defaultModel,
               temperature: 0.2,
               messages: [
                 { role: 'system', content: systemPrompt },
@@ -276,9 +284,197 @@
     throw new StudyAIError('format', tr('err.badFormat', 'The AI response got cut off or had an unexpected format. Click Try Again.'), true);
   }
 
+  var OR_AUTH_SESSION_KEY = 'openstudy_or_auth_v1';
+  var OR_AUTH_URL = 'https://openrouter.ai/auth';
+  var OR_KEYS_URL = 'https://openrouter.ai/api/v1/auth/keys';
+
+  function bytesToBase64Url(bytes) {
+    var bin = '';
+    for (var i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return window.btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function isOneClickAuthSupported() {
+    if (typeof window === 'undefined' || !window.location) return false;
+    var proto = window.location.protocol;
+    var isWebOrigin = proto === 'https:' || proto === 'http:';
+    var hasCrypto = Boolean(window.crypto && window.crypto.getRandomValues && window.crypto.subtle && typeof TextEncoder !== 'undefined');
+    return isWebOrigin && hasCrypto;
+  }
+
+  async function startOpenRouterSignIn(options) {
+    if (!isOneClickAuthSupported()) {
+      throw new StudyAIError('config', tr('modal.ai.fileNotice', 'One-click sign-in requires opening OpenStudy via a web link. You can still paste a secret study key manually below.'), true);
+    }
+
+    var randomBytes = new Uint8Array(32);
+    window.crypto.getRandomValues(randomBytes);
+    var verifier = bytesToBase64Url(randomBytes);
+
+    var encoded = new TextEncoder().encode(verifier);
+    var digest = await window.crypto.subtle.digest('SHA-256', encoded);
+    var challenge = bytesToBase64Url(new Uint8Array(digest));
+
+    try {
+      window.sessionStorage.setItem(OR_AUTH_SESSION_KEY, JSON.stringify({
+        verifier: verifier,
+        returnView: options && options.returnView ? String(options.returnView) : 'home',
+        createConfig: options && options.createConfig ? options.createConfig : null,
+        createdAt: Date.now()
+      }));
+    } catch (_err) {
+      throw new StudyAIError('config', tr('modal.ai.errOpenRouterFailed', 'Could not complete sign-in with OpenRouter. Please try again or enter a secret study key manually.'), true);
+    }
+
+    var callbackUrl = window.location.origin + window.location.pathname;
+    var authUrl = OR_AUTH_URL +
+      '?callback_url=' + encodeURIComponent(callbackUrl) +
+      '&code_challenge=' + encodeURIComponent(challenge) +
+      '&code_challenge_method=S256';
+
+    window.location.assign(authUrl);
+  }
+
+  function readAndScrubCallbackParams() {
+    if (typeof window === 'undefined' || !window.location) return null;
+    var search = window.location.search || '';
+    if (!search || search.length <= 1) return null;
+
+    var params = new URLSearchParams(search);
+    var code = params.get('code');
+    var errParam = params.get('error');
+    var errDesc = params.get('error_description');
+
+    if (!code && !errParam && !errDesc) return null;
+
+    params.delete('code');
+    params.delete('state');
+    params.delete('error');
+    params.delete('error_description');
+
+    var remaining = params.toString();
+    var cleanUrl = window.location.pathname + (remaining ? '?' + remaining : '') + (window.location.hash || '');
+    if (window.history && typeof window.history.replaceState === 'function') {
+      window.history.replaceState({}, document.title, cleanUrl);
+    }
+
+    return {
+      code: code ? code.trim() : '',
+      error: errParam ? errParam.trim() : '',
+      errorDescription: errDesc ? errDesc.trim() : ''
+    };
+  }
+
+  async function completeOpenRouterSignInIfPresent() {
+    var callback = readAndScrubCallbackParams();
+    if (!callback) return { status: 'none' };
+
+    var storedRaw = null;
+    try {
+      storedRaw = window.sessionStorage.getItem(OR_AUTH_SESSION_KEY);
+      window.sessionStorage.removeItem(OR_AUTH_SESSION_KEY);
+    } catch (_err) {
+      storedRaw = null;
+    }
+
+    var stored = null;
+    if (storedRaw) {
+      try { stored = JSON.parse(storedRaw); }
+      catch (_err) { stored = null; }
+    }
+
+    var returnView = stored && typeof stored.returnView === 'string' ? stored.returnView : 'home';
+    var createConfig = stored && stored.createConfig && typeof stored.createConfig === 'object' ? stored.createConfig : null;
+
+    if (callback.error || !callback.code) {
+      return {
+        status: 'cancelled',
+        returnView: returnView,
+        createConfig: createConfig,
+        message: tr('modal.ai.errOpenRouterCancelled', 'OpenRouter sign-in was cancelled. You can try again or enter a secret study key manually.')
+      };
+    }
+
+    if (!stored || !isNonEmptyString(stored.verifier)) {
+      return {
+        status: 'error',
+        returnView: returnView,
+        createConfig: createConfig,
+        message: tr('modal.ai.errOpenRouterFailed', 'Could not complete sign-in with OpenRouter. Please try again or enter a secret study key manually.')
+      };
+    }
+
+    var controller = new AbortController();
+    var timer = window.setTimeout(function () { controller.abort(); }, 20000);
+
+    try {
+      var res = await window.fetch(OR_KEYS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: callback.code,
+          code_verifier: stored.verifier,
+          code_challenge_method: 'S256'
+        }),
+        signal: controller.signal
+      });
+
+      if (!res.ok) {
+        return {
+          status: 'error',
+          returnView: returnView,
+          message: tr('modal.ai.errOpenRouterFailed', 'Could not complete sign-in with OpenRouter. Please try again or enter a secret study key manually.')
+        };
+      }
+
+      var data = await res.json();
+      var key = data && typeof data.key === 'string' ? data.key.trim() : '';
+      if (!key) {
+        return {
+          status: 'error',
+          returnView: returnView,
+          message: tr('modal.ai.errOpenRouterFailed', 'Could not complete sign-in with OpenRouter. Please try again or enter a secret study key manually.')
+        };
+      }
+
+      var saved = app.Storage.saveAIConfig({
+        provider: 'openrouter',
+        apiKey: key,
+        model: app.Storage.PROVIDER_DEFAULTS.openrouter.defaultModel,
+        baseUrl: ''
+      });
+
+      return {
+        status: 'connected',
+        config: saved,
+        returnView: returnView,
+        createConfig: createConfig
+      };
+    } catch (_err) {
+      return {
+        status: 'error',
+        returnView: returnView,
+        createConfig: createConfig,
+        message: tr('modal.ai.errOpenRouterFailed', 'Could not complete sign-in with OpenRouter. Please try again or enter a secret study key manually.')
+      };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
   app.AIClient = {
     StudyAIError: StudyAIError,
     validateGeneratedExam: validateGeneratedExam,
-    requestStructuredJSON: requestStructuredJSON
+    requestStructuredJSON: requestStructuredJSON,
+    isOneClickAuthSupported: isOneClickAuthSupported,
+    startOpenRouterSignIn: startOpenRouterSignIn,
+    hasPendingOpenRouterCallback: function () {
+      if (typeof window === 'undefined' || !window.location || !window.location.search) return false;
+      var p = new URLSearchParams(window.location.search);
+      return p.has('code') || p.has('error');
+    },
+    completeOpenRouterSignInIfPresent: completeOpenRouterSignInIfPresent
   };
 })(window.StudyApp = window.StudyApp || {});

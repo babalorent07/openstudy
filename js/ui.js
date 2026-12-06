@@ -103,7 +103,21 @@
       { tag: 'circle', cx: '12', cy: '9.5', r: '5', stroke: 'currentColor', 'stroke-width': '1.8' },
       { d: 'M9 14L7.5 20.5L12 18L16.5 20.5L15 14', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }
     ],
-    chart: [{ d: 'M4 20V14M10 20V6M16 20V11M22 20H2', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round' }]
+    chart: [{ d: 'M4 20V14M10 20V6M16 20V11M22 20H2', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round' }],
+    themeAuto: [
+      { tag: 'circle', cx: '12', cy: '12', r: '8.5', stroke: 'currentColor', 'stroke-width': '1.8' },
+      { d: 'M12 3.5V20.5A8.5 8.5 0 0 0 12 3.5Z', fill: 'currentColor' }
+    ],
+    sun: [
+      { tag: 'circle', cx: '12', cy: '12', r: '4.5', stroke: 'currentColor', 'stroke-width': '1.8' },
+      { d: 'M12 2.5V5M12 19V21.5M4.5 12H2M22 12H19.5M5.3 5.3L7.1 7.1M16.9 16.9L18.7 18.7M18.7 5.3L16.9 7.1M7.1 16.9L5.3 18.7', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round' }
+    ],
+    moon: [
+      { d: 'M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5A8.5 8.5 0 1 0 20.5 14.5Z', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }
+    ],
+    check: [
+      { d: 'M5 12.5L9.5 17L19 7.5', stroke: 'currentColor', 'stroke-width': '2.1', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
+    ]
   };
 
   function announce(msg, assertive) {
@@ -217,6 +231,56 @@
     }
   }
 
+  function normalizeThemePref(pref) {
+    return pref === 'light' || pref === 'dark' ? pref : 'auto';
+  }
+
+  function resolveTheme(pref) {
+    var normalized = normalizeThemePref(pref);
+    if (normalized === 'light' || normalized === 'dark') return normalized;
+    var prefersDark = typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches;
+    return prefersDark ? 'dark' : 'light';
+  }
+
+  function nextThemePref(current) {
+    if (current === 'auto') return 'light';
+    if (current === 'light') return 'dark';
+    return 'auto';
+  }
+
+  function applyTheme(pref) {
+    var normalized = normalizeThemePref(pref);
+    var resolved = resolveTheme(normalized);
+    var root = document.documentElement;
+    root.setAttribute('data-theme', resolved);
+    root.setAttribute('data-theme-pref', normalized);
+    root.style.colorScheme = resolved;
+
+    if (els.sidebarThemeInputs) {
+      els.sidebarThemeInputs.forEach(function (inp) {
+        inp.checked = inp.value === normalized;
+      });
+    }
+
+    if (els.profileThemeSelect) {
+      els.profileThemeSelect.value = normalized;
+    }
+
+    var iconKey = normalized === 'light' ? 'sun' : normalized === 'dark' ? 'moon' : 'themeAuto';
+    var modeLabel = t('theme.' + normalized);
+    var ariaText = t('theme.cycleAria', { mode: modeLabel });
+
+    [els.sidebarThemeCycleBtn, els.mobileThemeBtn].forEach(function (btn) {
+      if (!btn) return;
+      btn.replaceChildren(svgIcon(ICONS[iconKey], 16));
+      btn.setAttribute('aria-label', ariaText);
+      btn.setAttribute('title', ariaText);
+    });
+
+    return resolved;
+  }
+
   function syncAIModalProviderFields(provider, forcePlaceholder) {
     var defaults = app.Storage.PROVIDER_DEFAULTS[provider] || app.Storage.PROVIDER_DEFAULTS.gemini;
     els.aiModelInput.placeholder = defaults.defaultModel;
@@ -230,10 +294,43 @@
     }
   }
 
+  function syncAIModalSaveVisibility() {
+    if (els.aiSaveBtn && els.aiManualDetails) {
+      els.aiSaveBtn.hidden = !els.aiManualDetails.open;
+    }
+  }
+
   function openAIConnectModal(options) {
     var config = options && options.config;
+    var errMsg = options && options.errorMessage ? String(options.errorMessage) : '';
+    var supported = app.AIClient && typeof app.AIClient.isOneClickAuthSupported === 'function'
+      ? app.AIClient.isOneClickAuthSupported()
+      : true;
     lastFocusedBeforeAIModal = (options && options.focusTrigger) || document.activeElement;
     var provider = config && config.provider ? config.provider : 'gemini';
+
+    if (els.aiConnectedBanner) {
+      if (config && config.apiKey) {
+        var providerInfo = app.Storage.PROVIDER_DEFAULTS[config.provider];
+        var providerName = providerInfo ? providerInfo.label : t('ai.connectedLocally');
+        els.aiConnectedBanner.replaceChildren(
+          svgIcon(ICONS.check, 16),
+          el('span', '', t('modal.ai.connectedBanner', { provider: providerName }))
+        );
+        els.aiConnectedBanner.hidden = false;
+      } else {
+        els.aiConnectedBanner.hidden = true;
+        els.aiConnectedBanner.replaceChildren();
+      }
+    }
+
+    if (els.aiOpenRouterBtn) {
+      els.aiOpenRouterBtn.textContent = t('modal.ai.openRouterBtn');
+      els.aiOpenRouterBtn.disabled = !supported;
+    }
+    if (els.aiFileNotice) {
+      els.aiFileNotice.hidden = supported;
+    }
 
     els.aiProviderSelect.value = provider;
     els.aiKeyInput.value = config && config.apiKey ? config.apiKey : '';
@@ -243,17 +340,29 @@
 
     els.aiModelInput.value = config && config.model ? config.model : '';
     els.aiBaseUrlInput.value = config && config.baseUrl ? config.baseUrl : '';
-    els.aiFormError.textContent = '';
-    els.aiFormError.hidden = true;
+    els.aiFormError.textContent = errMsg;
+    els.aiFormError.hidden = !errMsg;
     els.aiRemoveBtn.hidden = !(config && config.apiKey);
+
+    var openManual = !supported || Boolean(config && config.apiKey && config.provider !== 'openrouter') || Boolean(options && options.openManual);
+    if (els.aiManualDetails) {
+      els.aiManualDetails.open = openManual;
+    }
     els.aiAdvancedDetails.open = Boolean(config && config.baseUrl) || provider === 'compatible';
     syncAIModalProviderFields(provider, false);
+    syncAIModalSaveVisibility();
 
     if (!els.aiDialog.open) {
       if (typeof els.aiDialog.showModal === 'function') els.aiDialog.showModal();
       else els.aiDialog.setAttribute('open', 'open');
     }
-    els.aiKeyInput.focus();
+    if (openManual) {
+      els.aiKeyInput.focus();
+    } else if (els.aiOpenRouterBtn && !els.aiOpenRouterBtn.disabled) {
+      els.aiOpenRouterBtn.focus();
+    } else if (els.aiDialogClose) {
+      els.aiDialogClose.focus();
+    }
   }
 
   function closeAIConnectModal(options) {
@@ -296,6 +405,9 @@
     var meta = (options && options.meta) || {};
     lastFocusedBeforeProfileModal = (options && options.focusTrigger) || document.activeElement;
     els.profileNameInput.value = meta.userName || '';
+    if (els.profileThemeSelect) {
+      els.profileThemeSelect.value = normalizeThemePref(meta.theme);
+    }
     els.profileLanguageSelect.value = meta.language || 'auto';
 
     if (!els.profileDialog.open) {
@@ -349,10 +461,17 @@
     els.sidebarAvatarLetter = document.getElementById('sidebar-avatar-letter');
     els.sidebarProfileName = document.getElementById('sidebar-profile-name');
     els.sidebarProviderLabel = document.getElementById('sidebar-provider-label');
+    els.sidebarThemeInputs = Array.prototype.slice.call(document.querySelectorAll('input[name="sidebarTheme"]'));
+    els.sidebarThemeCycleBtn = document.getElementById('sidebar-theme-cycle-btn');
+    els.mobileThemeBtn = document.getElementById('mobile-theme-btn');
 
     els.aiDialog = document.getElementById('ai-connect-dialog');
     els.aiForm = document.getElementById('ai-connect-form');
     els.aiDialogClose = document.getElementById('ai-dialog-close');
+    els.aiConnectedBanner = document.getElementById('ai-connected-banner');
+    els.aiOpenRouterBtn = document.getElementById('ai-openrouter-btn');
+    els.aiFileNotice = document.getElementById('ai-file-notice');
+    els.aiManualDetails = document.getElementById('ai-manual-details');
     els.aiProviderSelect = document.getElementById('ai-provider-select');
     els.aiKeyInput = document.getElementById('ai-key-input');
     els.aiKeyToggle = document.getElementById('ai-key-toggle');
@@ -363,6 +482,7 @@
     els.aiBaseUrlInput = document.getElementById('ai-baseurl-input');
     els.aiRemoveBtn = document.getElementById('ai-remove-btn');
     els.aiCancelBtn = document.getElementById('ai-cancel-btn');
+    els.aiSaveBtn = document.getElementById('ai-save-btn');
 
     els.planDialog = document.getElementById('plan-exam-dialog');
     els.planForm = document.getElementById('plan-exam-form');
@@ -377,6 +497,7 @@
     els.profileForm = document.getElementById('profile-form');
     els.profileDialogClose = document.getElementById('profile-dialog-close');
     els.profileNameInput = document.getElementById('profile-name-input');
+    els.profileThemeSelect = document.getElementById('profile-theme-select');
     els.profileLanguageSelect = document.getElementById('profile-language-select');
     els.profileAiBtn = document.getElementById('profile-ai-btn');
     els.profileCancelBtn = document.getElementById('profile-cancel-btn');
@@ -414,6 +535,54 @@
       setMobileDrawerOpen(false);
       if (modalHandlers.onOpenProfile) modalHandlers.onOpenProfile(els.sidebarProfileBtn);
     });
+
+    els.sidebarThemeInputs.forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        if (inp.checked && modalHandlers.onChangeTheme) {
+          modalHandlers.onChangeTheme(inp.value);
+        }
+      });
+    });
+
+    [els.sidebarThemeCycleBtn, els.mobileThemeBtn].forEach(function (btn) {
+      if (!btn) return;
+      btn.addEventListener('click', function () {
+        var currentPref = normalizeThemePref(document.documentElement.getAttribute('data-theme-pref'));
+        var next = nextThemePref(currentPref);
+        if (modalHandlers.onChangeTheme) modalHandlers.onChangeTheme(next);
+      });
+    });
+
+    if (typeof window.matchMedia === 'function') {
+      var darkMq = window.matchMedia('(prefers-color-scheme: dark)');
+      var onSystemThemeChange = function () {
+        if (normalizeThemePref(document.documentElement.getAttribute('data-theme-pref')) === 'auto') {
+          applyTheme('auto');
+        }
+      };
+      if (typeof darkMq.addEventListener === 'function') darkMq.addEventListener('change', onSystemThemeChange);
+      else if (typeof darkMq.addListener === 'function') darkMq.addListener(onSystemThemeChange);
+    }
+
+    if (els.aiManualDetails) {
+      els.aiManualDetails.addEventListener('toggle', syncAIModalSaveVisibility);
+    }
+
+    if (els.aiOpenRouterBtn) {
+      els.aiOpenRouterBtn.addEventListener('click', function () {
+        els.aiFormError.hidden = true;
+        els.aiOpenRouterBtn.disabled = true;
+        els.aiOpenRouterBtn.textContent = t('modal.ai.connectingBtn');
+        if (modalHandlers.onStartOpenRouterSignIn) {
+          Promise.resolve(modalHandlers.onStartOpenRouterSignIn()).catch(function (err) {
+            els.aiOpenRouterBtn.disabled = false;
+            els.aiOpenRouterBtn.textContent = t('modal.ai.openRouterBtn');
+            els.aiFormError.textContent = (err && err.userMessage) || t('modal.ai.errOpenRouterFailed');
+            els.aiFormError.hidden = false;
+          });
+        }
+      });
+    }
 
     els.aiProviderSelect.addEventListener('change', function () {
       els.aiFormError.hidden = true;
@@ -469,6 +638,10 @@
 
     els.aiCancelBtn.addEventListener('click', function () { if (modalHandlers.onCancelConnectAI) modalHandlers.onCancelConnectAI(); });
     els.aiDialogClose.addEventListener('click', function () { if (modalHandlers.onCancelConnectAI) modalHandlers.onCancelConnectAI(); });
+    els.aiDialog.addEventListener('cancel', function (e) {
+      e.preventDefault();
+      if (modalHandlers.onCancelConnectAI) modalHandlers.onCancelConnectAI();
+    });
     els.aiRemoveBtn.addEventListener('click', function () { if (modalHandlers.onRemoveAIConfig) modalHandlers.onRemoveAIConfig(); });
 
     els.planForm.addEventListener('submit', function (e) {
@@ -503,6 +676,7 @@
       if (modalHandlers.onSaveProfile) {
         modalHandlers.onSaveProfile({
           userName: els.profileNameInput.value.trim(),
+          theme: els.profileThemeSelect ? els.profileThemeSelect.value : 'auto',
           language: els.profileLanguageSelect.value
         });
       }
@@ -645,8 +819,20 @@
     reviewCard.appendChild(revActions);
     stack.appendChild(reviewCard);
 
-    // 3. Warm Next-Step Banner (when AI is not connected yet)
-    if (!vm.aiConnected) {
+    // 3. OpenRouter async connection status or Warm Next-Step Banner
+    if (vm.authBanner && vm.authBanner.type === 'busy') {
+      var authBusy = el('div', 'inline-banner inline-banner--busy ai-auth-banner');
+      var authBusyLeft = el('span', 'busy-indicator');
+      authBusyLeft.appendChild(el('span', 'busy-dot'));
+      authBusyLeft.appendChild(el('span', '', vm.authBanner.message));
+      authBusy.appendChild(authBusyLeft);
+      stack.appendChild(authBusy);
+    } else if (vm.authBanner && vm.authBanner.type === 'success') {
+      var authOk = el('div', 'ai-connected-banner ai-auth-banner');
+      authOk.appendChild(svgIcon(ICONS.check, 16));
+      authOk.appendChild(el('span', '', vm.authBanner.message));
+      stack.appendChild(authOk);
+    } else if (!vm.aiConnected) {
       var notice = el('section', 'hero-notice-banner');
       var noticeLeft = el('div', 'hero-notice-left');
       var noticeTile = el('span', 'badge-tile badge-tile--warm');
@@ -903,7 +1089,19 @@
       centerWrap.appendChild(resume);
     }
 
-    if (!state.aiConnected) {
+    if (state.authBanner && state.authBanner.type === 'busy') {
+      var cAuthBusy = el('div', 'inline-banner inline-banner--busy');
+      var cAuthLeft = el('span', 'busy-indicator');
+      cAuthLeft.appendChild(el('span', 'busy-dot'));
+      cAuthLeft.appendChild(el('span', '', state.authBanner.message));
+      cAuthBusy.appendChild(cAuthLeft);
+      centerWrap.appendChild(cAuthBusy);
+    } else if (state.authBanner && state.authBanner.type === 'success') {
+      var cAuthOk = el('div', 'ai-connected-banner');
+      cAuthOk.appendChild(svgIcon(ICONS.check, 16));
+      cAuthOk.appendChild(el('span', '', state.authBanner.message));
+      centerWrap.appendChild(cAuthOk);
+    } else if (!state.aiConnected) {
       var alertStrip = el('div', 'create-alert-strip');
       var aLeft = el('div', 'create-alert-left');
       var aIcon = el('span', 'create-alert-icon');
@@ -1795,6 +1993,7 @@
 
   app.UI = {
     init: init,
+    applyTheme: applyTheme,
     updateAIStatus: updateAIStatus,
     updateProfileDisplay: updateProfileDisplay,
     setSidebarCollapsed: setSidebarCollapsed,

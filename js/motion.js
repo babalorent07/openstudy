@@ -23,12 +23,14 @@
     '.quick-card',
     '.activity-card',
     '.history-item-card',
-    '.add-material-btn',
+    '.create-add-btn',
     '.mc-option-label',
     '.q-dot',
     '.nav-item',
     '.ai-status-pill',
-    '.profile-chip'
+    '.profile-chip',
+    '.theme-seg-label',
+    '.theme-cycle-btn'
   ].join(',');
 
   function prefersReducedMotion() {

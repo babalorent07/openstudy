@@ -4,6 +4,26 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Home — OpenStudy</title>
+  <script>
+    (function () {
+      var pref = 'auto';
+      try {
+        var raw = window.localStorage.getItem('openstudy_meta_v1');
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && (parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'auto')) {
+            pref = parsed.theme;
+          }
+        }
+      } catch (_err) {}
+      var isDark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      var resolved = isDark ? 'dark' : 'light';
+      var root = document.documentElement;
+      root.setAttribute('data-theme', resolved);
+      root.setAttribute('data-theme-pref', pref);
+      root.style.colorScheme = resolved;
+    })();
+  </script>
   <link rel="stylesheet" href="styles/tokens.css">
   <link rel="stylesheet" href="styles/app.css">
 </head>
@@ -104,6 +124,52 @@
       </div>
 
       <div class="sidebar-footer">
+        <div
+          id="sidebar-theme-switcher"
+          class="theme-switcher"
+          role="radiogroup"
+          data-i18n-aria-label="theme.groupLabel"
+          aria-label="Color theme"
+        >
+          <label class="theme-seg-option">
+            <input type="radio" name="sidebarTheme" value="auto">
+            <span class="theme-seg-label">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"></circle>
+                <path d="M12 3.5V20.5A8.5 8.5 0 0 0 12 3.5Z" fill="currentColor"></path>
+              </svg>
+              <span data-i18n="theme.auto">Auto</span>
+            </span>
+          </label>
+          <label class="theme-seg-option">
+            <input type="radio" name="sidebarTheme" value="light">
+            <span class="theme-seg-label">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="1.8"></circle>
+                <path d="M12 2.5V5M12 19V21.5M4.5 12H2M22 12H19.5M5.3 5.3L7.1 7.1M16.9 16.9L18.7 18.7M18.7 5.3L16.9 7.1M7.1 16.9L5.3 18.7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+              </svg>
+              <span data-i18n="theme.light">Light</span>
+            </span>
+          </label>
+          <label class="theme-seg-option">
+            <input type="radio" name="sidebarTheme" value="dark">
+            <span class="theme-seg-label">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5A8.5 8.5 0 1 0 20.5 14.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+              </svg>
+              <span data-i18n="theme.dark">Dark</span>
+            </span>
+          </label>
+        </div>
+
+        <button
+          type="button"
+          id="sidebar-theme-cycle-btn"
+          class="theme-cycle-btn"
+          aria-label="Switch theme"
+          title="Switch theme"
+        ></button>
+
         <button
           type="button"
           id="sidebar-profile-btn"
@@ -144,16 +210,26 @@
 
         <span class="mobile-brand-title">OpenStudy</span>
 
-        <button
-          type="button"
-          id="mobile-ai-status-btn"
-          class="mobile-ai-pill"
-          data-connected="false"
-          aria-haspopup="dialog"
-        >
-          <span class="status-dot" aria-hidden="true"></span>
-          <span id="mobile-ai-status-text" data-i18n="ai.mobileOff">AI: Off</span>
-        </button>
+        <div class="mobile-header-actions">
+          <button
+            type="button"
+            id="mobile-theme-btn"
+            class="theme-cycle-btn theme-cycle-btn--mobile"
+            aria-label="Switch theme"
+            title="Switch theme"
+          ></button>
+
+          <button
+            type="button"
+            id="mobile-ai-status-btn"
+            class="mobile-ai-pill"
+            data-connected="false"
+            aria-haspopup="dialog"
+          >
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="mobile-ai-status-text" data-i18n="ai.mobileOff">AI: Off</span>
+          </button>
+        </div>
       </header>
 
       <main id="main-content" class="main-panel" tabindex="-1">
@@ -190,85 +266,110 @@
       </div>
 
       <p id="ai-dialog-desc" class="modal-desc" data-i18n="modal.ai.desc">
-        Choose an AI service and paste your secret study key to create practice tests and check written answers.
+        Connect in one click with OpenRouter, or enter your own secret study key below.
       </p>
 
-      <div class="field-group">
-        <label for="ai-provider-select" class="field-label" data-i18n="modal.ai.serviceLabel">AI service</label>
-        <select id="ai-provider-select" name="provider" class="text-input">
-          <option value="gemini" data-i18n="modal.ai.serviceGemini">Google Gemini (Recommended)</option>
-          <option value="openai" data-i18n="modal.ai.serviceOpenai">OpenAI</option>
-          <option value="compatible" data-i18n="modal.ai.serviceCompat">Other compatible AI service</option>
-        </select>
-      </div>
+      <div id="ai-connected-banner" class="ai-connected-banner" hidden></div>
 
-      <div class="field-group">
-        <label for="ai-key-input" class="field-label" data-i18n="modal.ai.keyLabel">Secret study key</label>
-        <div class="key-input-row">
-          <input
-            id="ai-key-input"
-            name="apiKey"
-            type="password"
-            class="text-input"
-            autocomplete="off"
-            spellcheck="false"
-            data-i18n-placeholder="modal.ai.keyPlaceholder"
-            placeholder="Paste your secret study key here"
-            aria-describedby="ai-form-error"
-          >
-          <button
-            type="button"
-            id="ai-key-toggle"
-            class="btn-secondary btn-compact"
-            aria-pressed="false"
-            data-i18n="modal.ai.show"
-          >
-            Show
-          </button>
-        </div>
-      </div>
-
-      <div class="field-group" id="ai-compatible-url-notice" hidden>
-        <p class="field-hint" data-i18n="modal.ai.compatNotice">
-          For another compatible AI service, enter its web address inside Advanced options below.
+      <div class="ai-oneclick-box">
+        <p class="ai-oneclick-desc" data-i18n="modal.ai.oneClickDesc">
+          Quickest setup: sign in with OpenRouter in one click to create practice tests and check written answers.
+        </p>
+        <button
+          type="button"
+          id="ai-openrouter-btn"
+          class="btn-primary ai-openrouter-btn"
+          data-i18n="modal.ai.openRouterBtn"
+        >
+          Sign in with OpenRouter
+        </button>
+        <p id="ai-file-notice" class="ai-file-notice" data-i18n="modal.ai.fileNotice" hidden>
+          One-click sign-in works when OpenStudy is opened via a web link. You can still enter a secret study key manually below.
         </p>
       </div>
 
-      <p id="ai-form-error" class="form-error" role="alert" hidden></p>
-
-      <details id="ai-advanced-details" class="advanced-details">
-        <summary class="advanced-summary" data-i18n="modal.ai.advanced">Advanced options</summary>
-        <div class="advanced-fields">
+      <details id="ai-manual-details" class="ai-manual-details">
+        <summary class="advanced-summary" data-i18n="modal.ai.manualSummary">Or enter a secret study key manually</summary>
+        <div class="ai-manual-fields">
           <div class="field-group">
-            <label for="ai-model-input" class="field-label" data-i18n="modal.ai.modelLabel">Model name</label>
-            <input
-              id="ai-model-input"
-              name="model"
-              type="text"
-              class="text-input"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="gemini-2.5-flash"
-            >
+            <label for="ai-provider-select" class="field-label" data-i18n="modal.ai.serviceLabel">AI service</label>
+            <select id="ai-provider-select" name="provider" class="text-input">
+              <option value="openrouter" data-i18n="modal.ai.serviceOpenrouter">OpenRouter</option>
+              <option value="gemini" data-i18n="modal.ai.serviceGemini">Google Gemini (Recommended)</option>
+              <option value="openai" data-i18n="modal.ai.serviceOpenai">OpenAI</option>
+              <option value="compatible" data-i18n="modal.ai.serviceCompat">Other compatible AI service</option>
+            </select>
           </div>
 
-          <div class="field-group" id="ai-baseurl-group">
-            <label for="ai-baseurl-input" class="field-label" data-i18n="modal.ai.baseUrlLabel">Custom service web address</label>
-            <input
-              id="ai-baseurl-input"
-              name="baseUrl"
-              type="url"
-              class="text-input"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="https://api.groq.com/openai/v1/chat/completions"
-            >
-            <p class="field-hint" data-i18n="modal.ai.baseUrlHint">
-              Leave empty to use the standard web address for Google Gemini or OpenAI.
+          <div class="field-group">
+            <label for="ai-key-input" class="field-label" data-i18n="modal.ai.keyLabel">Secret study key</label>
+            <div class="key-input-row">
+              <input
+                id="ai-key-input"
+                name="apiKey"
+                type="password"
+                class="text-input"
+                autocomplete="off"
+                spellcheck="false"
+                data-i18n-placeholder="modal.ai.keyPlaceholder"
+                placeholder="Paste your secret study key here"
+                aria-describedby="ai-form-error"
+              >
+              <button
+                type="button"
+                id="ai-key-toggle"
+                class="btn-secondary btn-compact"
+                aria-pressed="false"
+                data-i18n="modal.ai.show"
+              >
+                Show
+              </button>
+            </div>
+          </div>
+
+          <div class="field-group" id="ai-compatible-url-notice" hidden>
+            <p class="field-hint" data-i18n="modal.ai.compatNotice">
+              For another compatible AI service, enter its web address inside Advanced options below.
             </p>
           </div>
+
+          <details id="ai-advanced-details" class="advanced-details">
+            <summary class="advanced-summary" data-i18n="modal.ai.advanced">Advanced options</summary>
+            <div class="advanced-fields">
+              <div class="field-group">
+                <label for="ai-model-input" class="field-label" data-i18n="modal.ai.modelLabel">Model name</label>
+                <input
+                  id="ai-model-input"
+                  name="model"
+                  type="text"
+                  class="text-input"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="gemini-2.5-flash"
+                >
+              </div>
+
+              <div class="field-group" id="ai-baseurl-group">
+                <label for="ai-baseurl-input" class="field-label" data-i18n="modal.ai.baseUrlLabel">Custom service web address</label>
+                <input
+                  id="ai-baseurl-input"
+                  name="baseUrl"
+                  type="url"
+                  class="text-input"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="https://api.groq.com/openai/v1/chat/completions"
+                >
+                <p class="field-hint" data-i18n="modal.ai.baseUrlHint">
+                  Leave empty to use the standard web address for the selected AI service.
+                </p>
+              </div>
+            </div>
+          </details>
         </div>
       </details>
+
+      <p id="ai-form-error" class="form-error" role="alert" hidden></p>
 
       <div class="privacy-note">
         <p data-i18n="modal.ai.privacy1">Your key and notes stay in this browser and are never sent to our servers.</p>
@@ -389,6 +490,15 @@
           data-i18n-placeholder="modal.profile.namePlaceholder"
           placeholder="e.g. Lorent"
         >
+      </div>
+
+      <div class="field-group">
+        <label for="profile-theme-select" class="field-label" data-i18n="modal.profile.themeLabel">Theme</label>
+        <select id="profile-theme-select" name="theme" class="text-input">
+          <option value="auto" data-i18n="modal.profile.themeAuto">Automatic (system theme)</option>
+          <option value="light" data-i18n="modal.profile.themeLight">Light</option>
+          <option value="dark" data-i18n="modal.profile.themeDark">Dark</option>
+        </select>
       </div>
 
       <div class="field-group">

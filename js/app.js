@@ -39,6 +39,7 @@
     justGradedQuestionId: null,
     timerEndsAt: null,
     busyMessage: '',
+    authBanner: null,
     errorBanner: null,
     pendingAction: null
   };
@@ -105,6 +106,7 @@
     var savedSession = app.Storage.getSession();
     return {
       aiConnected: Boolean(aiConfig && aiConfig.apiKey),
+      authBanner: state.authBanner,
       userName: meta.userName || '',
       history: history,
       stats: app.Storage.computeStudyStats(history, meta.weeklyGoalTarget),
@@ -130,6 +132,7 @@
           notes: state.notes,
           config: state.config,
           savedSession: vm.savedSession,
+          authBanner: state.authBanner,
           busyMessage: state.busyMessage,
           errorBanner: state.errorBanner
         }, viewHandlers);
@@ -379,6 +382,7 @@
     onNavigate: function (target) {
       abortActiveRequest();
       state.busyMessage = '';
+      state.authBanner = null;
       state.errorBanner = null;
       state.justGradedQuestionId = null;
       if (target !== 'results') state.viewingHistoryId = null;
@@ -602,19 +606,33 @@
       onOpenProfile: function (triggerEl) {
         app.UI.openProfileModal({ meta: app.Storage.getMeta(), focusTrigger: triggerEl });
       },
+      onChangeTheme: function (themePref) {
+        var nextMeta = app.Storage.saveMeta({ theme: themePref });
+        app.UI.applyTheme(nextMeta.theme);
+        app.UI.announce(t('theme.announced', { mode: t('theme.' + nextMeta.theme) }), false);
+      },
       onSaveProfile: function (patch) {
         var nextMeta = app.Storage.saveMeta({
           userName: patch.userName || '',
+          theme: patch.theme || 'auto',
           language: patch.language || 'auto'
         });
         app.I18n.setLanguage(nextMeta.language);
+        app.UI.applyTheme(nextMeta.theme);
         app.UI.updateProfileDisplay(nextMeta);
         app.UI.updateAIStatus(app.Storage.getAIConfig());
         app.UI.closeProfileModal();
         render();
       },
+      onStartOpenRouterSignIn: function () {
+        return app.AIClient.startOpenRouterSignIn({
+          returnView: state.view,
+          createConfig: state.config
+        });
+      },
       onSaveAIConfig: function (cfg) {
         var saved = app.Storage.saveAIConfig(cfg);
+        state.authBanner = null;
         app.UI.updateAIStatus(saved);
         app.UI.closeAIConnectModal();
         if (state.pendingAction) {
@@ -659,8 +677,43 @@
     });
 
     app.UI.setSidebarCollapsed(meta.sidebarCollapsed);
+    app.UI.applyTheme(meta.theme);
     app.UI.updateProfileDisplay(meta);
     app.UI.updateAIStatus(app.Storage.getAIConfig());
+
+    var hasPendingCallback = app.AIClient && typeof app.AIClient.hasPendingOpenRouterCallback === 'function' &&
+      app.AIClient.hasPendingOpenRouterCallback();
+
+    if (hasPendingCallback) {
+      state.authBanner = { type: 'busy', message: t('ai.authExchanging') };
+    }
+
     render();
+
+    if (hasPendingCallback) {
+      app.AIClient.completeOpenRouterSignInIfPresent().then(function (result) {
+        if (!result || result.status === 'none') return;
+        if (result.createConfig) {
+          state.config = app.Storage.normalizeConfig(result.createConfig);
+        }
+        if (result.returnView === 'create' || result.returnView === 'home') {
+          state.view = result.returnView;
+        }
+        if (result.status === 'connected') {
+          state.authBanner = { type: 'success', message: t('ai.authSuccess') };
+          app.UI.updateAIStatus(result.config);
+          render();
+          app.UI.announce(t('ai.authSuccess'), false);
+        } else {
+          state.authBanner = null;
+          render();
+          app.UI.openAIConnectModal({
+            config: app.Storage.getAIConfig(),
+            errorMessage: result.message
+          });
+          app.UI.announce(result.message, true);
+        }
+      });
+    }
   });
 })(window.StudyApp = window.StudyApp || {});
