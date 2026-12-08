@@ -282,12 +282,31 @@
     return resolved;
   }
 
+  function getModelsForProvider(provider) {
+    if (provider === 'gemini') return ['gemini-2.5-flash', 'gemini-1.5-flash', 'gemini-1.5-pro'];
+    if (provider === 'groq') return ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768'];
+    if (provider === 'openai') return ['gpt-4o-mini', 'gpt-4o', 'gpt-3.5-turbo'];
+    if (provider === 'openrouter') return ['openrouter/free', 'google/gemini-2.5-flash', 'openai/gpt-4o-mini', 'meta-llama/llama-3.3-70b-instruct'];
+    return [];
+  }
+
   function syncAIModalProviderFields(provider, forcePlaceholder) {
     var defaults = app.Storage.PROVIDER_DEFAULTS[provider] || app.Storage.PROVIDER_DEFAULTS.gemini;
-    els.aiModelInput.placeholder = defaults.defaultModel;
-    if (forcePlaceholder) {
-      els.aiModelInput.value = '';
-    }
+    var models = getModelsForProvider(provider);
+    els.aiModelSelect.replaceChildren();
+    
+    var placeholderOpt = document.createElement('option');
+    placeholderOpt.value = '';
+    placeholderOpt.textContent = defaults.defaultModel + ' (Default)';
+    els.aiModelSelect.appendChild(placeholderOpt);
+    
+    models.forEach(function(m) {
+      var opt = document.createElement('option');
+      opt.value = m;
+      opt.textContent = m;
+      els.aiModelSelect.appendChild(opt);
+    });
+
     var isCompat = provider === 'compatible';
     els.aiCompatNotice.hidden = !isCompat;
     if (isCompat) {
@@ -390,7 +409,7 @@
       els.aiKeyHint.classList.remove('field-hint--ok');
     }
 
-    els.aiModelInput.value = config && config.model ? config.model : '';
+    els.aiModelSelect.value = config && config.model ? config.model : '';
     els.aiBaseUrlInput.value = config && config.baseUrl ? config.baseUrl : '';
     clearAIModalFeedback();
     if (errMsg) {
@@ -536,7 +555,7 @@
     els.aiFormStatus = document.getElementById('ai-form-status');
     els.aiFormError = document.getElementById('ai-form-error');
     els.aiAdvancedDetails = document.getElementById('ai-advanced-details');
-    els.aiModelInput = document.getElementById('ai-model-input');
+    els.aiModelSelect = document.getElementById('ai-model-select');
     els.aiBaseUrlInput = document.getElementById('ai-baseurl-input');
     els.aiRemoveBtn = document.getElementById('ai-remove-btn');
     els.aiCancelBtn = document.getElementById('ai-cancel-btn');
@@ -712,7 +731,7 @@
       return {
         provider: provider,
         apiKey: key,
-        model: els.aiModelInput.value.trim(),
+        model: els.aiModelSelect.value,
         baseUrl: baseUrl
       };
     }
