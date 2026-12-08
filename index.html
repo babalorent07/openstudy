@@ -341,12 +341,18 @@
             <summary class="advanced-summary" data-i18n="modal.ai.advanced">Advanced options</summary>
             <div class="advanced-fields">
               <div class="field-group">
-                <label for="ai-model-select" class="field-label" data-i18n="modal.ai.modelLabel">Model name</label>
-                <select id="ai-model-select" name="model" class="text-input">
-                  <!-- Populated dynamically -->
-                </select>
+                <label for="ai-model-input" class="field-label" data-i18n="modal.ai.modelLabel">Model name</label>
+                <input
+                  id="ai-model-input"
+                  name="model"
+                  type="text"
+                  class="text-input"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="gemini-2.5-flash"
+                >
                 <p class="field-hint" data-i18n="modal.ai.modelHint">
-                  Select the AI model to use.
+                  Leave empty to use the recommended default model for the selected AI service.
                 </p>
               </div>
 
