@@ -273,7 +273,7 @@
 
       <div class="ai-oneclick-box">
         <p class="ai-oneclick-desc" data-i18n="modal.ai.oneClickDesc">
-          Quickest setup: sign in with OpenRouter in one click (free models included) to create practice tests and check written answers.
+          Quickest setup: sign in with OpenRouter in one click to create practice tests and check written answers.
         </p>
         <button
           type="button"
@@ -294,9 +294,8 @@
           <div class="field-group">
             <label for="ai-provider-select" class="field-label" data-i18n="modal.ai.serviceLabel">AI service</label>
             <select id="ai-provider-select" name="provider" class="text-input">
-              <option value="gemini" data-i18n="modal.ai.serviceGemini">Google Gemini (Free key available)</option>
-              <option value="groq" data-i18n="modal.ai.serviceGroq">Groq (Fast &amp; free key available)</option>
               <option value="openrouter" data-i18n="modal.ai.serviceOpenrouter">OpenRouter</option>
+              <option value="gemini" data-i18n="modal.ai.serviceGemini">Google Gemini (Recommended)</option>
               <option value="openai" data-i18n="modal.ai.serviceOpenai">OpenAI</option>
               <option value="compatible" data-i18n="modal.ai.serviceCompat">Other compatible AI service</option>
             </select>
@@ -314,7 +313,7 @@
                 spellcheck="false"
                 data-i18n-placeholder="modal.ai.keyPlaceholder"
                 placeholder="Paste your secret study key here"
-                aria-describedby="ai-key-hint ai-form-error"
+                aria-describedby="ai-form-error"
               >
               <button
                 type="button"
@@ -326,9 +325,6 @@
                 Show
               </button>
             </div>
-            <p id="ai-key-hint" class="field-hint" data-i18n="modal.ai.keyAutoHint">
-              The matching AI service is detected automatically when you paste most keys.
-            </p>
           </div>
 
           <div class="field-group" id="ai-compatible-url-notice" hidden>
@@ -351,9 +347,6 @@
                   spellcheck="false"
                   placeholder="gemini-2.5-flash"
                 >
-                <p class="field-hint" data-i18n="modal.ai.modelHint">
-                  Leave empty to use the recommended default model for the selected AI service.
-                </p>
               </div>
 
               <div class="field-group" id="ai-baseurl-group">
@@ -376,7 +369,6 @@
         </div>
       </details>
 
-      <p id="ai-form-status" class="ai-form-status" role="status" hidden></p>
       <p id="ai-form-error" class="form-error" role="alert" hidden></p>
 
       <div class="privacy-note">
@@ -390,9 +382,7 @@
         </button>
         <div class="modal-actions-right">
           <button type="button" id="ai-cancel-btn" class="btn-secondary" data-i18n="modal.ai.cancel">Cancel</button>
-          <button type="button" id="ai-test-btn" class="btn-secondary" data-i18n="modal.ai.testBtn" hidden>Test connection</button>
-          <button type="button" id="ai-save-anyway-btn" class="btn-secondary" data-i18n="modal.ai.saveAnywayBtn" hidden>Save anyway</button>
-          <button type="submit" id="ai-save-btn" class="btn-primary" data-i18n="modal.ai.save">Verify &amp; Save</button>
+          <button type="submit" id="ai-save-btn" class="btn-primary" data-i18n="modal.ai.save">Save &amp; Continue</button>
         </div>
       </div>
     </form>

@@ -20,17 +20,9 @@
 
   function validateShortAnswerGrade(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { valid: false };
-    var score = NaN;
-    if (typeof raw.score === 'number') score = raw.score;
-    else if (typeof raw.score === 'string' && raw.score.trim()) score = Number(raw.score.trim());
-
-    if (!Number.isFinite(score)) {
-      var v = typeof raw.verdict === 'string' ? raw.verdict.trim().toLowerCase() : '';
-      score = v === 'correct' ? 1 : v === 'partial' ? 0.5 : 0;
-    } else if (score > 1 && score <= 100) {
-      score = score / 100;
-    }
-    score = Math.max(0, Math.min(1, score));
+    var score = typeof raw.score === 'number' && !Number.isNaN(raw.score)
+      ? Math.max(0, Math.min(1, raw.score))
+      : 0;
     var verdict = score >= 0.85 ? 'correct' : score > 0 ? 'partial' : 'incorrect';
     return {
       valid: true,

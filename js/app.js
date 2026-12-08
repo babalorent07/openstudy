@@ -220,7 +220,7 @@
         userPrompt: prompts.userPrompt,
         validator: app.AIClient.validateGeneratedExam,
         signal: activeController.signal,
-        timeoutMs: 60000
+        timeoutMs: 45000
       });
 
       activeController = null;
@@ -254,7 +254,7 @@
       }
       state.errorBanner = {
         message: (err && err.userMessage) || t('msg.failCreate'),
-        openSettings: err && (err.code === 'auth' || err.code === 'config' || err.code === 'credits' || err.code === 'network' || err.code === 'server'),
+        openSettings: err && (err.code === 'auth' || err.code === 'config'),
         retryAction: function () { runGenerateExam(params); }
       };
       render();
@@ -314,7 +314,6 @@
       }
       state.errorBanner = {
         message: (err && err.userMessage) || t('msg.failGrade'),
-        openSettings: err && (err.code === 'auth' || err.code === 'config' || err.code === 'credits' || err.code === 'network' || err.code === 'server'),
         retryAction: function () { runGradeShortAnswer(question, finishAfter); }
       };
       render();
