@@ -11,13 +11,18 @@
   var PROVIDER_DEFAULTS = {
     openrouter: {
       label: 'OpenRouter',
-      defaultModel: 'google/gemini-2.5-flash',
+      defaultModel: 'openrouter/free',
       defaultBaseUrl: 'https://openrouter.ai/api/v1/chat/completions'
     },
     gemini: {
       label: 'Google Gemini',
       defaultModel: 'gemini-2.5-flash',
       defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/models'
+    },
+    groq: {
+      label: 'Groq',
+      defaultModel: 'llama-3.3-70b-versatile',
+      defaultBaseUrl: 'https://api.groq.com/openai/v1/chat/completions'
     },
     openai: {
       label: 'OpenAI',
@@ -49,7 +54,32 @@
   }
 
   function isValidProvider(provider) {
-    return provider === 'openrouter' || provider === 'gemini' || provider === 'openai' || provider === 'compatible';
+    return provider === 'openrouter' || provider === 'gemini' || provider === 'groq' || provider === 'openai' || provider === 'compatible';
+  }
+
+  function sanitizeApiKey(rawKey) {
+    if (typeof rawKey !== 'string') return '';
+    var cleaned = rawKey.trim();
+    if ((cleaned.charAt(0) === '"' && cleaned.charAt(cleaned.length - 1) === '"') ||
+        (cleaned.charAt(0) === "'" && cleaned.charAt(cleaned.length - 1) === "'")) {
+      cleaned = cleaned.slice(1, -1).trim();
+    }
+    cleaned = cleaned.replace(/^bearer\s+/i, '').trim();
+    if ((cleaned.charAt(0) === '"' && cleaned.charAt(cleaned.length - 1) === '"') ||
+        (cleaned.charAt(0) === "'" && cleaned.charAt(cleaned.length - 1) === "'")) {
+      cleaned = cleaned.slice(1, -1).trim();
+    }
+    return cleaned.replace(/\s+/g, '');
+  }
+
+  function detectProviderFromKey(rawKey) {
+    var key = sanitizeApiKey(rawKey);
+    if (!key) return null;
+    if (key.indexOf('AIza') === 0) return 'gemini';
+    if (key.indexOf('sk-or-') === 0) return 'openrouter';
+    if (key.indexOf('gsk_') === 0) return 'groq';
+    if (key.indexOf('sk-proj-') === 0 || key.indexOf('sk-svcacct-') === 0) return 'openai';
+    return null;
   }
 
   function getAIConfig() {
@@ -59,7 +89,7 @@
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') { safeRemove(AI_CONFIG_KEY); return null; }
       var provider = isValidProvider(parsed.provider) ? parsed.provider : 'gemini';
-      var apiKey = typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '';
+      var apiKey = sanitizeApiKey(parsed.apiKey);
       if (!apiKey) { safeRemove(AI_CONFIG_KEY); return null; }
       var defaults = PROVIDER_DEFAULTS[provider];
       return {
@@ -76,7 +106,7 @@
     var defaults = PROVIDER_DEFAULTS[provider];
     var normalized = {
       provider: provider,
-      apiKey: input && typeof input.apiKey === 'string' ? input.apiKey.trim() : '',
+      apiKey: sanitizeApiKey(input && input.apiKey),
       model: input && typeof input.model === 'string' && input.model.trim() ? input.model.trim() : defaults.defaultModel,
       baseUrl: input && typeof input.baseUrl === 'string' ? input.baseUrl.trim() : ''
     };
@@ -351,6 +381,8 @@
   app.Storage = {
     PROVIDER_DEFAULTS: PROVIDER_DEFAULTS,
     DEFAULT_WEEKLY_GOAL: DEFAULT_WEEKLY_GOAL,
+    sanitizeApiKey: sanitizeApiKey,
+    detectProviderFromKey: detectProviderFromKey,
     getAIConfig: getAIConfig,
     saveAIConfig: saveAIConfig,
     clearAIConfig: clearAIConfig,
