@@ -105,7 +105,7 @@
     var meta = app.Storage.getMeta();
     var savedSession = app.Storage.getSession();
     return {
-      aiConnected: Boolean(aiConfig && aiConfig.apiKey),
+      aiConnected: app.Storage.isAIConnected(aiConfig),
       authBanner: state.authBanner,
       userName: meta.userName || '',
       history: history,
@@ -148,9 +148,9 @@
 
   function requireAIConfig(actionType, params, triggerEl) {
     var cfg = app.Storage.getAIConfig();
-    if (cfg && cfg.apiKey) return cfg;
+    if (app.Storage.isAIConnected(cfg)) return cfg;
     state.pendingAction = { type: actionType, params: params };
-    app.UI.openAIConnectModal({ config: cfg, focusTrigger: triggerEl });
+    app.UI.openAIConnectModal({ aiState: app.Storage.getAIState(), focusTrigger: triggerEl });
     return null;
   }
 
@@ -314,6 +314,7 @@
       }
       state.errorBanner = {
         message: (err && err.userMessage) || t('msg.failGrade'),
+        openSettings: err && (err.code === 'auth' || err.code === 'config'),
         retryAction: function () { runGradeShortAnswer(question, finishAfter); }
       };
       render();
@@ -391,7 +392,7 @@
     },
 
     onOpenConnectAI: function (triggerEl) {
-      app.UI.openAIConnectModal({ config: app.Storage.getAIConfig(), focusTrigger: triggerEl });
+      app.UI.openAIConnectModal({ aiState: app.Storage.getAIState(), focusTrigger: triggerEl });
     },
 
     onOpenPlanExam: function (triggerEl) {
@@ -601,7 +602,7 @@
         app.UI.setSidebarCollapsed(next);
       },
       onOpenConnectAI: function (triggerEl) {
-        app.UI.openAIConnectModal({ config: app.Storage.getAIConfig(), focusTrigger: triggerEl });
+        app.UI.openAIConnectModal({ aiState: app.Storage.getAIState(), focusTrigger: triggerEl });
       },
       onOpenProfile: function (triggerEl) {
         app.UI.openProfileModal({ meta: app.Storage.getMeta(), focusTrigger: triggerEl });
@@ -633,11 +634,13 @@
       onSaveAIConfig: function (cfg) {
         var saved = app.Storage.saveAIConfig(cfg);
         state.authBanner = null;
+        state.errorBanner = null;
         app.UI.updateAIStatus(saved);
-        app.UI.closeAIConnectModal();
-        if (state.pendingAction) {
+
+        if (state.pendingAction && app.Storage.isAIConnected(saved)) {
           var act = state.pendingAction;
           state.pendingAction = null;
+          app.UI.closeAIConnectModal();
           if (act.type === 'generateExam') {
             runGenerateExam(act.params);
             return;
@@ -651,6 +654,51 @@
             }
           }
         }
+
+        app.UI.refreshAIConnectModal({
+          aiState: app.Storage.getAIState(),
+          focusProvider: cfg && cfg.provider
+        });
+        render();
+      },
+      onSelectAIProvider: function (provider) {
+        var saved = app.Storage.setActiveAIProvider(provider);
+        state.authBanner = null;
+        state.errorBanner = null;
+        app.UI.updateAIStatus(saved);
+
+        if (state.pendingAction && app.Storage.isAIConnected(saved)) {
+          var act = state.pendingAction;
+          state.pendingAction = null;
+          app.UI.closeAIConnectModal();
+          if (act.type === 'generateExam') {
+            runGenerateExam(act.params);
+            return;
+          }
+          if (act.type === 'gradeShortAnswer' && state.exam) {
+            var q = state.exam.questions.find(function (x) { return x.id === act.params.questionId; });
+            if (q) {
+              if (act.params.finishAfter) finalizeTestAndShowResults();
+              else runGradeShortAnswer(q, false);
+              return;
+            }
+          }
+        }
+
+        app.UI.refreshAIConnectModal({
+          aiState: app.Storage.getAIState(),
+          focusProvider: provider
+        });
+        render();
+      },
+      onRemoveAIProvider: function (provider) {
+        var nextActive = app.Storage.removeAIProvider(provider);
+        state.authBanner = null;
+        app.UI.updateAIStatus(nextActive);
+        app.UI.refreshAIConnectModal({
+          aiState: app.Storage.getAIState(),
+          focusProvider: provider
+        });
         render();
       },
       onCancelConnectAI: function () {
@@ -660,8 +708,11 @@
       onRemoveAIConfig: function () {
         app.Storage.clearAIConfig();
         state.pendingAction = null;
+        state.authBanner = null;
         app.UI.updateAIStatus(null);
-        app.UI.closeAIConnectModal();
+        app.UI.refreshAIConnectModal({
+          aiState: app.Storage.getAIState()
+        });
         render();
       },
       onSavePlannedExam: function (planned) {
@@ -708,7 +759,7 @@
           state.authBanner = null;
           render();
           app.UI.openAIConnectModal({
-            config: app.Storage.getAIConfig(),
+            aiState: app.Storage.getAIState(),
             errorMessage: result.message
           });
           app.UI.announce(result.message, true);

@@ -23,8 +23,12 @@
 
   function isValidHttpUrl(value) {
     if (!isNonEmptyString(value)) return false;
+    var trimmed = value.trim();
+    if (typeof URL !== 'function') {
+      return /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(trimmed);
+    }
     try {
-      var parsed = new URL(value.trim());
+      var parsed = new URL(trimmed);
       return parsed.protocol === 'https:' || parsed.protocol === 'http:';
     } catch (_err) {
       return false;
@@ -160,6 +164,14 @@
         .join('')
         .trim();
     }
+    if (provider === 'anthropic') {
+      var blocks = Array.isArray(json.content) ? json.content : null;
+      if (!blocks || blocks.length === 0) return '';
+      return blocks
+        .map(function (b) { return b && b.type === 'text' && typeof b.text === 'string' ? b.text : ''; })
+        .join('')
+        .trim();
+    }
     var choice = Array.isArray(json.choices) ? json.choices[0] : null;
     if (!choice || !choice.message || typeof choice.message.content !== 'string') return '';
     return choice.message.content.trim();
@@ -201,6 +213,30 @@
             })
           }
         };
+      } else if (config.provider === 'anthropic') {
+        var anthropicBase = (config.baseUrl || app.Storage.PROVIDER_DEFAULTS.anthropic.defaultBaseUrl).replace(/\/+$/, '');
+        if (!isValidHttpUrl(anthropicBase)) {
+          throw new StudyAIError('config', tr('err.badUrl', 'Check the custom service web address in AI settings.'), true);
+        }
+        req = {
+          url: anthropicBase,
+          init: {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-api-key': config.apiKey,
+              'anthropic-version': '2023-06-01',
+              'anthropic-dangerous-direct-browser-access': 'true'
+            },
+            body: JSON.stringify({
+              model: config.model || app.Storage.PROVIDER_DEFAULTS.anthropic.defaultModel,
+              max_tokens: 4096,
+              temperature: 0.2,
+              system: systemPrompt,
+              messages: [{ role: 'user', content: userPrompt }]
+            })
+          }
+        };
       } else {
         var providerDefaults = app.Storage.PROVIDER_DEFAULTS[config.provider] || app.Storage.PROVIDER_DEFAULTS.compatible;
         var openAIBase = config.provider === 'compatible'
@@ -208,29 +244,34 @@
           : (config.baseUrl || providerDefaults.defaultBaseUrl);
         openAIBase = (openAIBase || '').replace(/\/+$/, '');
         if (!isValidHttpUrl(openAIBase)) {
-          throw new StudyAIError('config', tr('err.needCompatUrl', 'Add a valid web address for your compatible AI service in Advanced options.'), true);
+          throw new StudyAIError('config', tr('err.needCompatUrl', 'Add a valid web address for your compatible AI service in AI settings.'), true);
         }
         var headers = {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + config.apiKey
+          'Content-Type': 'application/json'
         };
+        if (config.apiKey && config.apiKey.trim()) {
+          headers['Authorization'] = 'Bearer ' + config.apiKey.trim();
+        }
         if (config.provider === 'openrouter') {
           headers['X-Title'] = 'OpenStudy';
+        }
+        var bodyPayload = {
+          model: config.model || providerDefaults.defaultModel,
+          temperature: 0.2,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt }
+          ]
+        };
+        if (config.provider !== 'compatible') {
+          bodyPayload.response_format = { type: 'json_object' };
         }
         req = {
           url: openAIBase,
           init: {
             method: 'POST',
             headers: headers,
-            body: JSON.stringify({
-              model: config.model || providerDefaults.defaultModel,
-              temperature: 0.2,
-              messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPrompt }
-              ],
-              response_format: { type: 'json_object' }
-            })
+            body: JSON.stringify(bodyPayload)
           }
         };
       }
@@ -264,7 +305,10 @@
 
   async function requestStructuredJSON(options) {
     var config = options.config;
-    if (!config || !config.apiKey) {
+    var connected = app.Storage && typeof app.Storage.isAIConnected === 'function'
+      ? app.Storage.isAIConnected(config)
+      : Boolean(config && config.apiKey);
+    if (!connected) {
       throw new StudyAIError('auth', tr('err.needKey', 'Connect your secret study key before continuing.'), true);
     }
 
@@ -425,6 +469,7 @@
         return {
           status: 'error',
           returnView: returnView,
+          createConfig: createConfig,
           message: tr('modal.ai.errOpenRouterFailed', 'Could not complete sign-in with OpenRouter. Please try again or enter a secret study key manually.')
         };
       }
@@ -435,15 +480,14 @@
         return {
           status: 'error',
           returnView: returnView,
+          createConfig: createConfig,
           message: tr('modal.ai.errOpenRouterFailed', 'Could not complete sign-in with OpenRouter. Please try again or enter a secret study key manually.')
         };
       }
 
       var saved = app.Storage.saveAIConfig({
         provider: 'openrouter',
-        apiKey: key,
-        model: app.Storage.PROVIDER_DEFAULTS.openrouter.defaultModel,
-        baseUrl: ''
+        apiKey: key
       });
 
       return {

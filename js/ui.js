@@ -29,6 +29,8 @@
   var lastFocusedBeforePlanModal = null;
   var lastFocusedBeforeProfileModal = null;
   var lastRenderedViewKey = '';
+  var expandedProviderConfigs = {};
+  var aiModalErrorState = { provider: null, message: '' };
 
   function t(key, vars) {
     return app.I18n.t(key, vars);
@@ -117,6 +119,38 @@
     ],
     check: [
       { d: 'M5 12.5L9.5 17L19 7.5', stroke: 'currentColor', 'stroke-width': '2.1', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
+    ],
+    chevronDown: [
+      { d: 'M6 9L12 15L18 9', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
+    ],
+    chevronRight: [
+      { d: 'M9 6L15 12L9 18', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
+    ],
+    providerOpenrouter: [
+      { d: 'M4 12H9L12 6L15 18L18 12H21', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
+    ],
+    providerGemini: [
+      { d: 'M12 3C12.8 8.2 15.8 11.2 21 12C15.8 12.8 12.8 15.8 12 21C11.2 15.8 8.2 12.8 3 12C8.2 11.2 11.2 8.2 12 3Z', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }
+    ],
+    providerAnthropic: [
+      { d: 'M6 19L11 5H13L18 19M8.5 14H15.5', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
+    ],
+    providerOpenai: [
+      { tag: 'circle', cx: '12', cy: '12', r: '7.5', stroke: 'currentColor', 'stroke-width': '1.8' },
+      { tag: 'circle', cx: '12', cy: '12', r: '3', stroke: 'currentColor', 'stroke-width': '1.8' }
+    ],
+    providerDeepseek: [
+      { d: 'M4 13C6.5 9 11 7 16 8.5C18.5 9.2 20 11 20.5 13C18.5 15.8 14.5 17 10.5 16.5C7.5 16 5.5 14.8 4 13Z', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' },
+      { tag: 'circle', cx: '14.5', cy: '11.5', r: '1.1', fill: 'currentColor' }
+    ],
+    providerGroq: [
+      { d: 'M13 3L5 14H12L11 21L19 10H12L13 3Z', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }
+    ],
+    providerCompatible: [
+      { tag: 'rect', x: '4', y: '5', width: '16', height: '6', rx: '1.8', stroke: 'currentColor', 'stroke-width': '1.8' },
+      { tag: 'rect', x: '4', y: '13', width: '16', height: '6', rx: '1.8', stroke: 'currentColor', 'stroke-width': '1.8' },
+      { tag: 'circle', cx: '8', cy: '8', r: '1', fill: 'currentColor' },
+      { tag: 'circle', cx: '8', cy: '16', r: '1', fill: 'currentColor' }
     ]
   };
 
@@ -205,7 +239,9 @@
   }
 
   function updateAIStatus(config) {
-    var connected = Boolean(config && config.apiKey);
+    var connected = app.Storage && typeof app.Storage.isAIConnected === 'function'
+      ? app.Storage.isAIConnected(config)
+      : Boolean(config && config.apiKey);
     els.aiStatusBtn.setAttribute('data-connected', connected ? 'true' : 'false');
     els.aiStatusText.textContent = connected ? t('ai.ready') : t('ai.notConnected');
     els.mobileAiStatusBtn.setAttribute('data-connected', connected ? 'true' : 'false');
@@ -213,8 +249,7 @@
 
     if (els.sidebarProviderLabel) {
       if (connected) {
-        var providerInfo = app.Storage.PROVIDER_DEFAULTS[config.provider];
-        els.sidebarProviderLabel.textContent = providerInfo ? providerInfo.label : t('ai.connectedLocally');
+        els.sidebarProviderLabel.textContent = getProviderDisplayName(config.provider);
       } else {
         els.sidebarProviderLabel.textContent = t('ai.deviceOnly');
       }
@@ -281,41 +316,425 @@
     return resolved;
   }
 
-  function syncAIModalProviderFields(provider, forcePlaceholder) {
-    var defaults = app.Storage.PROVIDER_DEFAULTS[provider] || app.Storage.PROVIDER_DEFAULTS.gemini;
-    els.aiModelInput.placeholder = defaults.defaultModel;
-    if (forcePlaceholder) {
-      els.aiModelInput.value = '';
-    }
-    var isCompat = provider === 'compatible';
-    els.aiCompatNotice.hidden = !isCompat;
-    if (isCompat) {
-      els.aiAdvancedDetails.open = true;
-    }
+  var PROVIDER_META = {
+    openrouter: { nameKey: 'modal.ai.serviceOpenrouter', icon: 'providerOpenrouter', dashKey: 'modal.ai.dashOpenrouter' },
+    gemini: { nameKey: 'modal.ai.serviceGemini', icon: 'providerGemini', dashKey: 'modal.ai.dashGemini' },
+    anthropic: { nameKey: 'modal.ai.serviceAnthropic', icon: 'providerAnthropic', dashKey: 'modal.ai.dashAnthropic' },
+    openai: { nameKey: 'modal.ai.serviceOpenai', icon: 'providerOpenai', dashKey: 'modal.ai.dashOpenai' },
+    deepseek: { nameKey: 'modal.ai.serviceDeepseek', icon: 'providerDeepseek', dashKey: 'modal.ai.dashDeepseek' },
+    groq: { nameKey: 'modal.ai.serviceGroq', icon: 'providerGroq', dashKey: 'modal.ai.dashGroq' },
+    compatible: { nameKey: 'modal.ai.serviceCompat', icon: 'providerCompatible', dashKey: '' }
+  };
+
+  function getProviderDisplayName(provider) {
+    var meta = PROVIDER_META[provider];
+    if (meta && meta.nameKey) return t(meta.nameKey);
+    var defaults = app.Storage && app.Storage.PROVIDER_DEFAULTS && app.Storage.PROVIDER_DEFAULTS[provider];
+    return defaults ? defaults.label : t('ai.connectedLocally');
   }
 
-  function syncAIModalSaveVisibility() {
-    if (els.aiSaveBtn && els.aiManualDetails) {
-      els.aiSaveBtn.hidden = !els.aiManualDetails.open;
-    }
+  function isElementFocusable(node) {
+    if (!node || !node.isConnected || typeof node.focus !== 'function') return false;
+    var rects = typeof node.getClientRects === 'function' ? node.getClientRects() : null;
+    return Boolean(rects && rects.length > 0);
   }
 
-  function openAIConnectModal(options) {
-    var config = options && options.config;
-    var errMsg = options && options.errorMessage ? String(options.errorMessage) : '';
+  function createKeyVisibilityToggle(inputEl) {
+    var btn = el('button', 'btn-secondary btn-compact', t('modal.ai.show'));
+    btn.type = 'button';
+    btn.setAttribute('aria-pressed', 'false');
+    btn.addEventListener('click', function () {
+      var isHidden = inputEl.type === 'password';
+      inputEl.type = isHidden ? 'text' : 'password';
+      btn.textContent = isHidden ? t('modal.ai.hide') : t('modal.ai.show');
+      btn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+    });
+    return btn;
+  }
+
+  function buildProviderCard(provider, aiState, supported) {
+    var defaults = app.Storage.PROVIDER_DEFAULTS[provider] || app.Storage.PROVIDER_DEFAULTS.compatible;
+    var entry = (aiState && aiState.providers && aiState.providers[provider]) || { apiKey: '', model: '', baseUrl: '' };
+    var isConfigured = app.Storage.isProviderConfigured(provider, entry);
+    var isActive = Boolean(aiState && aiState.activeProvider === provider && isConfigured);
+    var meta = PROVIDER_META[provider] || PROVIDER_META.compatible;
+    var displayName = getProviderDisplayName(provider);
+    var isConfigOpen = Boolean(expandedProviderConfigs[provider]);
+
+    var card = el('section', 'ai-provider-card');
+    card.setAttribute('data-provider', provider);
+    card.setAttribute('data-active', isActive ? 'true' : 'false');
+    card.setAttribute('data-configured', isConfigured ? 'true' : 'false');
+
+    // Card Header
+    var head = el('div', 'ai-provider-head');
+    var titleGroup = el('div', 'ai-provider-title-group');
+    var iconWrap = el('span', 'ai-provider-icon');
+    iconWrap.appendChild(svgIcon(ICONS[meta.icon] || ICONS.providerCompatible, 16));
+    titleGroup.appendChild(iconWrap);
+    titleGroup.appendChild(el('span', 'ai-provider-name', displayName));
+
+    if (isActive) {
+      titleGroup.appendChild(el('span', 'ai-provider-badge ai-provider-badge--active', t('modal.ai.badgeActive')));
+    } else if (provider === 'gemini') {
+      titleGroup.appendChild(el('span', 'ai-provider-badge', t('modal.ai.badgeRecommended')));
+    } else if (provider === 'openrouter') {
+      titleGroup.appendChild(el('span', 'ai-provider-badge', t('modal.ai.badgeOneClick')));
+    }
+    head.appendChild(titleGroup);
+
+    var headActions = el('div', 'ai-provider-head-actions');
+    if (isConfigured && !isActive) {
+      var useBtn = el('button', 'btn-secondary btn-compact', t('modal.ai.useThis'));
+      useBtn.type = 'button';
+      useBtn.addEventListener('click', function () {
+        aiModalErrorState = { provider: null, message: '' };
+        if (modalHandlers && modalHandlers.onSelectAIProvider) {
+          modalHandlers.onSelectAIProvider(provider);
+        }
+      });
+      headActions.appendChild(useBtn);
+    }
+
+    var configBtn = el('button', 'btn-ghost btn-compact ai-configure-btn');
+    configBtn.type = 'button';
+    configBtn.setAttribute('aria-expanded', isConfigOpen ? 'true' : 'false');
+    configBtn.appendChild(el('span', '', t('modal.ai.configureBtn')));
+    configBtn.appendChild(svgIcon(isConfigOpen ? ICONS.chevronDown : ICONS.chevronRight, 14));
+    configBtn.addEventListener('click', function () {
+      expandedProviderConfigs[provider] = !expandedProviderConfigs[provider];
+      aiModalErrorState = { provider: null, message: '' };
+      renderAIModalContent({ focusProvider: expandedProviderConfigs[provider] ? provider : null, focusPart: 'config' });
+    });
+    headActions.appendChild(configBtn);
+    head.appendChild(headActions);
+    card.appendChild(head);
+
+    // Inline error node (populated when this provider fails validation)
+    var errEl = el('p', 'form-error');
+    errEl.setAttribute('role', 'alert');
+    var hasProviderError = aiModalErrorState.provider === provider && Boolean(aiModalErrorState.message);
+    errEl.textContent = hasProviderError ? aiModalErrorState.message : '';
+    errEl.hidden = !hasProviderError;
+
+    function showCardError(msg, focusEl) {
+      aiModalErrorState = { provider: provider, message: msg };
+      errEl.textContent = msg;
+      errEl.hidden = false;
+      if (focusEl) {
+        app.Motion.animateErrorShake(focusEl);
+        focusEl.focus();
+      }
+    }
+
+    function clearCardError() {
+      if (aiModalErrorState.provider === provider) {
+        aiModalErrorState = { provider: null, message: '' };
+      }
+      if (!errEl.hidden) errEl.hidden = true;
+    }
+
+    // Track drawer input refs so key-form submission preserves unsaved drawer edits too
+    var drawerModelInput = null;
+    var drawerBaseUrlInput = null;
+    var drawerKeyInput = null;
+
+    // Card Body
+    var body = el('div', 'ai-provider-body');
+
+    if (isConfigured) {
+      var confBar = el('div', 'ai-provider-configured-bar');
+      var confLeft = el('div', 'ai-provider-configured-left');
+      confLeft.appendChild(svgIcon(ICONS.check, 15));
+      var confText = provider === 'compatible' && !entry.apiKey
+        ? t('modal.ai.customConfigured')
+        : t('modal.ai.keyConfigured');
+      confLeft.appendChild(el('span', '', confText));
+      var activeModel = entry.model || defaults.defaultModel;
+      if (activeModel) {
+        confLeft.appendChild(el('span', 'ai-provider-model-pill', activeModel));
+      }
+      confBar.appendChild(confLeft);
+
+      var resetBtn = el('button', 'btn-ghost btn-compact ai-reset-btn',
+        provider === 'compatible' ? t('modal.ai.resetCustom') : t('modal.ai.resetKey'));
+      resetBtn.type = 'button';
+      resetBtn.addEventListener('click', function () {
+        aiModalErrorState = { provider: null, message: '' };
+        if (modalHandlers && modalHandlers.onRemoveAIProvider) {
+          modalHandlers.onRemoveAIProvider(provider);
+        }
+      });
+      confBar.appendChild(resetBtn);
+      body.appendChild(confBar);
+    } else if (provider === 'compatible') {
+      var compatRow = el('div', 'ai-provider-compat-row');
+      compatRow.appendChild(el('p', 'ai-provider-hint', t('modal.ai.compatSummary')));
+      body.appendChild(compatRow);
+    } else {
+      if (provider === 'openrouter') {
+        var oneClickBox = el('div', 'ai-provider-oneclick');
+        oneClickBox.appendChild(el('p', 'ai-oneclick-desc', t('modal.ai.oneClickDesc')));
+        var orBtn = el('button', 'btn-primary ai-openrouter-btn', t('modal.ai.openRouterBtn'));
+        orBtn.type = 'button';
+        orBtn.disabled = !supported;
+        orBtn.addEventListener('click', function () {
+          clearCardError();
+          if (els.aiGlobalError) els.aiGlobalError.hidden = true;
+          orBtn.disabled = true;
+          orBtn.textContent = t('modal.ai.connectingBtn');
+          if (modalHandlers && modalHandlers.onStartOpenRouterSignIn) {
+            Promise.resolve(modalHandlers.onStartOpenRouterSignIn()).catch(function (err) {
+              orBtn.disabled = !supported;
+              orBtn.textContent = t('modal.ai.openRouterBtn');
+              showCardError((err && err.userMessage) || t('modal.ai.errOpenRouterFailed'), orBtn);
+            });
+          }
+        });
+        oneClickBox.appendChild(orBtn);
+        body.appendChild(oneClickBox);
+
+        if (!supported) {
+          body.appendChild(el('p', 'ai-file-notice', t('modal.ai.fileNotice')));
+        }
+      } else if (defaults.dashboardUrl && meta.dashKey) {
+        var hintP = el('p', 'ai-provider-hint');
+        hintP.appendChild(document.createTextNode(t('modal.ai.getKeyPrefix')));
+        var dashLink = el('a', 'ai-provider-link', t(meta.dashKey));
+        dashLink.href = defaults.dashboardUrl;
+        dashLink.target = '_blank';
+        dashLink.rel = 'noopener noreferrer';
+        hintP.appendChild(dashLink);
+        hintP.appendChild(document.createTextNode('.'));
+        body.appendChild(hintP);
+      }
+
+      var keyForm = el('form', 'ai-provider-key-form');
+      keyForm.noValidate = true;
+
+      var keyInputId = 'ai-key-input-' + provider;
+      var keyLabel = el('label', 'visually-hidden', t('modal.ai.keyLabel', { provider: displayName }));
+      keyLabel.setAttribute('for', keyInputId);
+      keyForm.appendChild(keyLabel);
+
+      var keyInput = document.createElement('input');
+      keyInput.id = keyInputId;
+      keyInput.type = 'password';
+      keyInput.className = 'text-input ai-provider-key-input';
+      keyInput.autocomplete = 'off';
+      keyInput.spellcheck = false;
+      keyInput.placeholder = defaults.keyPlaceholder || t('modal.ai.keyPlaceholder');
+      keyInput.value = entry.apiKey || '';
+      keyInput.addEventListener('input', clearCardError);
+      keyForm.appendChild(keyInput);
+
+      keyForm.appendChild(createKeyVisibilityToggle(keyInput));
+
+      var saveKeyBtn = el('button', 'btn-primary btn-compact', t('modal.ai.saveKey'));
+      saveKeyBtn.type = 'submit';
+      keyForm.appendChild(saveKeyBtn);
+
+      keyForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var rawKey = keyInput.value.trim();
+        if (!rawKey) {
+          showCardError(t('modal.ai.errKey'), keyInput);
+          return;
+        }
+        var rawUrl = drawerBaseUrlInput ? drawerBaseUrlInput.value.trim() : entry.baseUrl;
+        if (rawUrl && !/^https?:\/\/\S+/i.test(rawUrl)) {
+          expandedProviderConfigs[provider] = true;
+          showCardError(t('modal.ai.errUrl'), drawerBaseUrlInput);
+          return;
+        }
+        var rawModel = drawerModelInput ? drawerModelInput.value.trim() : entry.model;
+        clearCardError();
+        if (modalHandlers && modalHandlers.onSaveAIConfig) {
+          modalHandlers.onSaveAIConfig({
+            provider: provider,
+            apiKey: rawKey,
+            model: rawModel,
+            baseUrl: rawUrl
+          });
+        }
+      });
+
+      body.appendChild(keyForm);
+    }
+
+    card.appendChild(body);
+
+    // Per-Provider Configure Drawer
+    if (isConfigOpen) {
+      var drawer = el('div', 'ai-provider-config-drawer');
+      var cfgForm = el('form', 'ai-provider-config-form');
+      cfgForm.noValidate = true;
+
+      if (provider === 'compatible') {
+        var urlGroup = el('div', 'field-group');
+        var urlId = 'ai-baseurl-' + provider;
+        var urlLbl = el('label', 'field-label', t('modal.ai.baseUrlLabel'));
+        urlLbl.setAttribute('for', urlId);
+        urlGroup.appendChild(urlLbl);
+        drawerBaseUrlInput = document.createElement('input');
+        drawerBaseUrlInput.id = urlId;
+        drawerBaseUrlInput.type = 'url';
+        drawerBaseUrlInput.className = 'text-input';
+        drawerBaseUrlInput.autocomplete = 'off';
+        drawerBaseUrlInput.spellcheck = false;
+        drawerBaseUrlInput.placeholder = 'http://localhost:11434/v1/chat/completions';
+        drawerBaseUrlInput.value = entry.baseUrl || '';
+        drawerBaseUrlInput.addEventListener('input', clearCardError);
+        urlGroup.appendChild(drawerBaseUrlInput);
+        urlGroup.appendChild(el('p', 'field-hint', t('modal.ai.compatUrlHint')));
+        cfgForm.appendChild(urlGroup);
+
+        var cModelGroup = el('div', 'field-group');
+        var cModelId = 'ai-model-' + provider;
+        var cModelLbl = el('label', 'field-label', t('modal.ai.modelLabel'));
+        cModelLbl.setAttribute('for', cModelId);
+        cModelGroup.appendChild(cModelLbl);
+        drawerModelInput = document.createElement('input');
+        drawerModelInput.id = cModelId;
+        drawerModelInput.type = 'text';
+        drawerModelInput.className = 'text-input';
+        drawerModelInput.autocomplete = 'off';
+        drawerModelInput.spellcheck = false;
+        drawerModelInput.placeholder = defaults.defaultModel;
+        drawerModelInput.value = entry.model || '';
+        cModelGroup.appendChild(drawerModelInput);
+        cfgForm.appendChild(cModelGroup);
+
+        var cKeyGroup = el('div', 'field-group');
+        var cKeyId = 'ai-optkey-' + provider;
+        var cKeyLbl = el('label', 'field-label', t('modal.ai.keyOptionalLabel'));
+        cKeyLbl.setAttribute('for', cKeyId);
+        cKeyGroup.appendChild(cKeyLbl);
+        var cKeyRow = el('div', 'key-input-row');
+        drawerKeyInput = document.createElement('input');
+        drawerKeyInput.id = cKeyId;
+        drawerKeyInput.type = 'password';
+        drawerKeyInput.className = 'text-input';
+        drawerKeyInput.autocomplete = 'off';
+        drawerKeyInput.spellcheck = false;
+        drawerKeyInput.placeholder = t('modal.ai.keyPlaceholder');
+        drawerKeyInput.value = entry.apiKey || '';
+        cKeyRow.appendChild(drawerKeyInput);
+        cKeyRow.appendChild(createKeyVisibilityToggle(drawerKeyInput));
+        cKeyGroup.appendChild(cKeyRow);
+        cfgForm.appendChild(cKeyGroup);
+      } else {
+        var mGroup = el('div', 'field-group');
+        var mId = 'ai-model-' + provider;
+        var mLbl = el('label', 'field-label', t('modal.ai.modelLabel'));
+        mLbl.setAttribute('for', mId);
+        mGroup.appendChild(mLbl);
+        drawerModelInput = document.createElement('input');
+        drawerModelInput.id = mId;
+        drawerModelInput.type = 'text';
+        drawerModelInput.className = 'text-input';
+        drawerModelInput.autocomplete = 'off';
+        drawerModelInput.spellcheck = false;
+        drawerModelInput.placeholder = defaults.defaultModel;
+        drawerModelInput.value = entry.model || '';
+        mGroup.appendChild(drawerModelInput);
+        cfgForm.appendChild(mGroup);
+
+        var uGroup = el('div', 'field-group');
+        var uId = 'ai-baseurl-' + provider;
+        var uLbl = el('label', 'field-label', t('modal.ai.baseUrlOptionalLabel'));
+        uLbl.setAttribute('for', uId);
+        uGroup.appendChild(uLbl);
+        drawerBaseUrlInput = document.createElement('input');
+        drawerBaseUrlInput.id = uId;
+        drawerBaseUrlInput.type = 'url';
+        drawerBaseUrlInput.className = 'text-input';
+        drawerBaseUrlInput.autocomplete = 'off';
+        drawerBaseUrlInput.spellcheck = false;
+        drawerBaseUrlInput.placeholder = defaults.defaultBaseUrl;
+        drawerBaseUrlInput.value = entry.baseUrl || '';
+        drawerBaseUrlInput.addEventListener('input', clearCardError);
+        uGroup.appendChild(drawerBaseUrlInput);
+        uGroup.appendChild(el('p', 'field-hint', t('modal.ai.baseUrlHint')));
+        cfgForm.appendChild(uGroup);
+      }
+
+      var cfgActions = el('div', 'ai-provider-config-actions');
+      var cfgSaveBtn = el('button', provider === 'compatible' ? 'btn-primary btn-compact' : 'btn-secondary btn-compact',
+        provider === 'compatible' ? t('modal.ai.saveKey') : t('modal.ai.saveSettings'));
+      cfgSaveBtn.type = 'submit';
+      cfgActions.appendChild(cfgSaveBtn);
+      cfgForm.appendChild(cfgActions);
+
+      cfgForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var nextUrl = drawerBaseUrlInput ? drawerBaseUrlInput.value.trim() : '';
+        var nextModel = drawerModelInput ? drawerModelInput.value.trim() : '';
+
+        if (provider === 'compatible') {
+          if (!/^https?:\/\/\S+/i.test(nextUrl)) {
+            showCardError(t('modal.ai.errUrl'), drawerBaseUrlInput);
+            return;
+          }
+          clearCardError();
+          expandedProviderConfigs[provider] = false;
+          if (modalHandlers && modalHandlers.onSaveAIConfig) {
+            modalHandlers.onSaveAIConfig({
+              provider: provider,
+              apiKey: drawerKeyInput ? drawerKeyInput.value.trim() : entry.apiKey,
+              model: nextModel,
+              baseUrl: nextUrl
+            });
+          }
+          return;
+        }
+
+        if (nextUrl && !/^https?:\/\/\S+/i.test(nextUrl)) {
+          showCardError(t('modal.ai.errUrl'), drawerBaseUrlInput);
+          return;
+        }
+
+        var inlineKeyEl = card.querySelector('.ai-provider-key-input');
+        var nextKey = inlineKeyEl ? inlineKeyEl.value.trim() : entry.apiKey;
+        clearCardError();
+        expandedProviderConfigs[provider] = false;
+        if (modalHandlers && modalHandlers.onSaveAIConfig) {
+          modalHandlers.onSaveAIConfig({
+            provider: provider,
+            apiKey: nextKey,
+            model: nextModel,
+            baseUrl: nextUrl,
+            activate: Boolean(nextKey)
+          });
+        }
+      });
+
+      drawer.appendChild(cfgForm);
+      card.appendChild(drawer);
+    }
+
+    card.appendChild(errEl);
+    return card;
+  }
+
+  function renderAIModalContent(options) {
+    var aiState = (options && options.aiState) || app.Storage.getAIState();
+    var activeConfig = app.Storage.getAIConfig();
+    var hasAnyConfigured = app.Storage.PROVIDER_ORDER.some(function (p) {
+      return app.Storage.isProviderConfigured(p, aiState.providers[p]);
+    });
     var supported = app.AIClient && typeof app.AIClient.isOneClickAuthSupported === 'function'
       ? app.AIClient.isOneClickAuthSupported()
       : true;
-    lastFocusedBeforeAIModal = (options && options.focusTrigger) || document.activeElement;
-    var provider = config && config.provider ? config.provider : 'gemini';
 
     if (els.aiConnectedBanner) {
-      if (config && config.apiKey) {
-        var providerInfo = app.Storage.PROVIDER_DEFAULTS[config.provider];
-        var providerName = providerInfo ? providerInfo.label : t('ai.connectedLocally');
+      if (activeConfig && app.Storage.isAIConnected(activeConfig)) {
         els.aiConnectedBanner.replaceChildren(
           svgIcon(ICONS.check, 16),
-          el('span', '', t('modal.ai.connectedBanner', { provider: providerName }))
+          el('span', '', t('modal.ai.connectedBanner', {
+            provider: getProviderDisplayName(activeConfig.provider),
+            model: activeConfig.model
+          }))
         );
         els.aiConnectedBanner.hidden = false;
       } else {
@@ -324,43 +743,62 @@
       }
     }
 
-    if (els.aiOpenRouterBtn) {
-      els.aiOpenRouterBtn.textContent = t('modal.ai.openRouterBtn');
-      els.aiOpenRouterBtn.disabled = !supported;
-    }
-    if (els.aiFileNotice) {
-      els.aiFileNotice.hidden = supported;
+    if (els.aiGlobalError) {
+      var errMsg = options && options.errorMessage ? String(options.errorMessage) : '';
+      els.aiGlobalError.textContent = errMsg;
+      els.aiGlobalError.hidden = !errMsg;
     }
 
-    els.aiProviderSelect.value = provider;
-    els.aiKeyInput.value = config && config.apiKey ? config.apiKey : '';
-    els.aiKeyInput.type = 'password';
-    els.aiKeyToggle.textContent = t('modal.ai.show');
-    els.aiKeyToggle.setAttribute('aria-pressed', 'false');
-
-    els.aiModelInput.value = config && config.model ? config.model : '';
-    els.aiBaseUrlInput.value = config && config.baseUrl ? config.baseUrl : '';
-    els.aiFormError.textContent = errMsg;
-    els.aiFormError.hidden = !errMsg;
-    els.aiRemoveBtn.hidden = !(config && config.apiKey);
-
-    var openManual = !supported || Boolean(config && config.apiKey && config.provider !== 'openrouter') || Boolean(options && options.openManual);
-    if (els.aiManualDetails) {
-      els.aiManualDetails.open = openManual;
+    if (els.aiRemoveBtn) {
+      els.aiRemoveBtn.hidden = !hasAnyConfigured;
     }
-    els.aiAdvancedDetails.open = Boolean(config && config.baseUrl) || provider === 'compatible';
-    syncAIModalProviderFields(provider, false);
-    syncAIModalSaveVisibility();
+
+    if (els.aiProviderList) {
+      var frag = document.createDocumentFragment();
+      app.Storage.PROVIDER_ORDER.forEach(function (provider) {
+        frag.appendChild(buildProviderCard(provider, aiState, supported));
+      });
+      els.aiProviderList.replaceChildren(frag);
+    }
+
+    if (options && options.focusProvider && els.aiProviderList) {
+      var targetCard = els.aiProviderList.querySelector('.ai-provider-card[data-provider="' + options.focusProvider + '"]');
+      if (targetCard) {
+        var targetEl = options.focusPart === 'config'
+          ? targetCard.querySelector('.ai-provider-config-drawer input')
+          : targetCard.querySelector('.ai-provider-key-input, .ai-reset-btn, .ai-configure-btn');
+        if (targetEl && typeof targetEl.focus === 'function') targetEl.focus();
+      }
+    }
+  }
+
+  function refreshAIConnectModal(options) {
+    if (!els.aiDialog || !els.aiDialog.open) return;
+    renderAIModalContent(options);
+  }
+
+  function openAIConnectModal(options) {
+    var aiState = (options && options.aiState) || app.Storage.getAIState();
+    var errMsg = options && options.errorMessage ? String(options.errorMessage) : '';
+    lastFocusedBeforeAIModal = (options && options.focusTrigger) || document.activeElement;
+    expandedProviderConfigs = {};
+    aiModalErrorState = { provider: null, message: '' };
+
+    if (aiState.activeProvider === 'compatible' && app.Storage.isProviderConfigured('compatible', aiState.providers.compatible)) {
+      expandedProviderConfigs.compatible = false;
+    }
+
+    renderAIModalContent({
+      aiState: aiState,
+      errorMessage: errMsg
+    });
 
     if (!els.aiDialog.open) {
       if (typeof els.aiDialog.showModal === 'function') els.aiDialog.showModal();
       else els.aiDialog.setAttribute('open', 'open');
     }
-    if (openManual) {
-      els.aiKeyInput.focus();
-    } else if (els.aiOpenRouterBtn && !els.aiOpenRouterBtn.disabled) {
-      els.aiOpenRouterBtn.focus();
-    } else if (els.aiDialogClose) {
+
+    if (els.aiDialogClose) {
       els.aiDialogClose.focus();
     }
   }
@@ -370,7 +808,7 @@
       if (typeof els.aiDialog.close === 'function') els.aiDialog.close();
       else els.aiDialog.removeAttribute('open');
     }
-    if (options && options.restoreFocus !== false && lastFocusedBeforeAIModal && typeof lastFocusedBeforeAIModal.focus === 'function') {
+    if (options && options.restoreFocus !== false && isElementFocusable(lastFocusedBeforeAIModal)) {
       lastFocusedBeforeAIModal.focus();
     }
   }
@@ -466,23 +904,12 @@
     els.mobileThemeBtn = document.getElementById('mobile-theme-btn');
 
     els.aiDialog = document.getElementById('ai-connect-dialog');
-    els.aiForm = document.getElementById('ai-connect-form');
     els.aiDialogClose = document.getElementById('ai-dialog-close');
     els.aiConnectedBanner = document.getElementById('ai-connected-banner');
-    els.aiOpenRouterBtn = document.getElementById('ai-openrouter-btn');
-    els.aiFileNotice = document.getElementById('ai-file-notice');
-    els.aiManualDetails = document.getElementById('ai-manual-details');
-    els.aiProviderSelect = document.getElementById('ai-provider-select');
-    els.aiKeyInput = document.getElementById('ai-key-input');
-    els.aiKeyToggle = document.getElementById('ai-key-toggle');
-    els.aiCompatNotice = document.getElementById('ai-compatible-url-notice');
-    els.aiFormError = document.getElementById('ai-form-error');
-    els.aiAdvancedDetails = document.getElementById('ai-advanced-details');
-    els.aiModelInput = document.getElementById('ai-model-input');
-    els.aiBaseUrlInput = document.getElementById('ai-baseurl-input');
+    els.aiGlobalError = document.getElementById('ai-global-error');
+    els.aiProviderList = document.getElementById('ai-provider-list');
     els.aiRemoveBtn = document.getElementById('ai-remove-btn');
-    els.aiCancelBtn = document.getElementById('ai-cancel-btn');
-    els.aiSaveBtn = document.getElementById('ai-save-btn');
+    els.aiDoneBtn = document.getElementById('ai-done-btn');
 
     els.planDialog = document.getElementById('plan-exam-dialog');
     els.planForm = document.getElementById('plan-exam-form');
@@ -564,79 +991,7 @@
       else if (typeof darkMq.addListener === 'function') darkMq.addListener(onSystemThemeChange);
     }
 
-    if (els.aiManualDetails) {
-      els.aiManualDetails.addEventListener('toggle', syncAIModalSaveVisibility);
-    }
-
-    if (els.aiOpenRouterBtn) {
-      els.aiOpenRouterBtn.addEventListener('click', function () {
-        els.aiFormError.hidden = true;
-        els.aiOpenRouterBtn.disabled = true;
-        els.aiOpenRouterBtn.textContent = t('modal.ai.connectingBtn');
-        if (modalHandlers.onStartOpenRouterSignIn) {
-          Promise.resolve(modalHandlers.onStartOpenRouterSignIn()).catch(function (err) {
-            els.aiOpenRouterBtn.disabled = false;
-            els.aiOpenRouterBtn.textContent = t('modal.ai.openRouterBtn');
-            els.aiFormError.textContent = (err && err.userMessage) || t('modal.ai.errOpenRouterFailed');
-            els.aiFormError.hidden = false;
-          });
-        }
-      });
-    }
-
-    els.aiProviderSelect.addEventListener('change', function () {
-      els.aiFormError.hidden = true;
-      syncAIModalProviderFields(els.aiProviderSelect.value, true);
-    });
-
-    els.aiKeyInput.addEventListener('input', function () {
-      if (!els.aiFormError.hidden) els.aiFormError.hidden = true;
-    });
-    els.aiBaseUrlInput.addEventListener('input', function () {
-      if (!els.aiFormError.hidden) els.aiFormError.hidden = true;
-    });
-
-    els.aiKeyToggle.addEventListener('click', function () {
-      var isH = els.aiKeyInput.type === 'password';
-      els.aiKeyInput.type = isH ? 'text' : 'password';
-      els.aiKeyToggle.textContent = isH ? t('modal.ai.hide') : t('modal.ai.show');
-      els.aiKeyToggle.setAttribute('aria-pressed', isH ? 'true' : 'false');
-    });
-
-    els.aiForm.addEventListener('submit', function (e) {
-      e.preventDefault();
-      var provider = els.aiProviderSelect.value;
-      var key = els.aiKeyInput.value.trim();
-      var baseUrl = els.aiBaseUrlInput.value.trim();
-
-      if (!key) {
-        els.aiFormError.textContent = t('modal.ai.errKey');
-        els.aiFormError.hidden = false;
-        app.Motion.animateErrorShake(els.aiKeyInput);
-        els.aiKeyInput.focus();
-        return;
-      }
-
-      if ((provider === 'compatible' || baseUrl.length > 0) && !/^https?:\/\/\S+/i.test(baseUrl)) {
-        els.aiAdvancedDetails.open = true;
-        els.aiFormError.textContent = t('modal.ai.errUrl');
-        els.aiFormError.hidden = false;
-        app.Motion.animateErrorShake(els.aiBaseUrlInput);
-        els.aiBaseUrlInput.focus();
-        return;
-      }
-
-      if (modalHandlers.onSaveAIConfig) {
-        modalHandlers.onSaveAIConfig({
-          provider: provider,
-          apiKey: key,
-          model: els.aiModelInput.value.trim(),
-          baseUrl: baseUrl
-        });
-      }
-    });
-
-    els.aiCancelBtn.addEventListener('click', function () { if (modalHandlers.onCancelConnectAI) modalHandlers.onCancelConnectAI(); });
+    els.aiDoneBtn.addEventListener('click', function () { if (modalHandlers.onCancelConnectAI) modalHandlers.onCancelConnectAI(); });
     els.aiDialogClose.addEventListener('click', function () { if (modalHandlers.onCancelConnectAI) modalHandlers.onCancelConnectAI(); });
     els.aiDialog.addEventListener('cancel', function (e) {
       e.preventDefault();
@@ -1598,6 +1953,12 @@
         rBtn.addEventListener('click', state.errorBanner.retryAction);
         errActs.appendChild(rBtn);
       }
+      if (state.errorBanner.openSettings) {
+        var studySettingsBtn = el('button', 'btn-secondary btn-compact', t('create.checkSettings'));
+        studySettingsBtn.type = 'button';
+        studySettingsBtn.addEventListener('click', function () { handlers.onOpenConnectAI(studySettingsBtn); });
+        errActs.appendChild(studySettingsBtn);
+      }
       err.appendChild(errActs);
       sheet.appendChild(err);
     }
@@ -1999,6 +2360,7 @@
     setSidebarCollapsed: setSidebarCollapsed,
     updateStudyTimerDisplay: updateStudyTimerDisplay,
     openAIConnectModal: openAIConnectModal,
+    refreshAIConnectModal: refreshAIConnectModal,
     closeAIConnectModal: closeAIConnectModal,
     openPlanExamModal: openPlanExamModal,
     closePlanExamModal: closePlanExamModal,

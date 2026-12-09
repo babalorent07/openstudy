@@ -242,22 +242,22 @@
   <div id="sr-status" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
   <div id="sr-alert" class="visually-hidden" aria-live="assertive" aria-atomic="true"></div>
 
-  <!-- Connect AI Dialog -->
+  <!-- Connect AI / AI Settings Dialog -->
   <dialog
     id="ai-connect-dialog"
-    class="modal-dialog"
+    class="modal-dialog modal-dialog--wide"
     aria-labelledby="ai-dialog-title"
     aria-describedby="ai-dialog-desc"
   >
-    <form id="ai-connect-form" class="modal-form" method="dialog" novalidate>
+    <div class="modal-form">
       <div class="modal-header">
-        <h2 id="ai-dialog-title" class="modal-title" data-i18n="modal.ai.title">Connect AI</h2>
+        <h2 id="ai-dialog-title" class="modal-title" data-i18n="modal.ai.title">AI settings</h2>
         <button
           type="button"
           id="ai-dialog-close"
           class="icon-btn"
           data-i18n-aria-label="modal.ai.closeAria"
-          aria-label="Close Connect AI dialog"
+          aria-label="Close AI settings dialog"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
@@ -266,126 +266,28 @@
       </div>
 
       <p id="ai-dialog-desc" class="modal-desc" data-i18n="modal.ai.desc">
-        Connect in one click with OpenRouter, or enter your own secret study key below.
+        Connect with one-click sign-in or add a secret study key in any AI service window below.
       </p>
 
       <div id="ai-connected-banner" class="ai-connected-banner" hidden></div>
+      <p id="ai-global-error" class="form-error" role="alert" hidden></p>
 
-      <div class="ai-oneclick-box">
-        <p class="ai-oneclick-desc" data-i18n="modal.ai.oneClickDesc">
-          Quickest setup: sign in with OpenRouter in one click to create practice tests and check written answers.
-        </p>
-        <button
-          type="button"
-          id="ai-openrouter-btn"
-          class="btn-primary ai-openrouter-btn"
-          data-i18n="modal.ai.openRouterBtn"
-        >
-          Sign in with OpenRouter
-        </button>
-        <p id="ai-file-notice" class="ai-file-notice" data-i18n="modal.ai.fileNotice" hidden>
-          One-click sign-in works when OpenStudy is opened via a web link. You can still enter a secret study key manually below.
-        </p>
-      </div>
-
-      <details id="ai-manual-details" class="ai-manual-details">
-        <summary class="advanced-summary" data-i18n="modal.ai.manualSummary">Or enter a secret study key manually</summary>
-        <div class="ai-manual-fields">
-          <div class="field-group">
-            <label for="ai-provider-select" class="field-label" data-i18n="modal.ai.serviceLabel">AI service</label>
-            <select id="ai-provider-select" name="provider" class="text-input">
-              <option value="openrouter" data-i18n="modal.ai.serviceOpenrouter">OpenRouter</option>
-              <option value="gemini" data-i18n="modal.ai.serviceGemini">Google Gemini (Recommended)</option>
-              <option value="openai" data-i18n="modal.ai.serviceOpenai">OpenAI</option>
-              <option value="compatible" data-i18n="modal.ai.serviceCompat">Other compatible AI service</option>
-            </select>
-          </div>
-
-          <div class="field-group">
-            <label for="ai-key-input" class="field-label" data-i18n="modal.ai.keyLabel">Secret study key</label>
-            <div class="key-input-row">
-              <input
-                id="ai-key-input"
-                name="apiKey"
-                type="password"
-                class="text-input"
-                autocomplete="off"
-                spellcheck="false"
-                data-i18n-placeholder="modal.ai.keyPlaceholder"
-                placeholder="Paste your secret study key here"
-                aria-describedby="ai-form-error"
-              >
-              <button
-                type="button"
-                id="ai-key-toggle"
-                class="btn-secondary btn-compact"
-                aria-pressed="false"
-                data-i18n="modal.ai.show"
-              >
-                Show
-              </button>
-            </div>
-          </div>
-
-          <div class="field-group" id="ai-compatible-url-notice" hidden>
-            <p class="field-hint" data-i18n="modal.ai.compatNotice">
-              For another compatible AI service, enter its web address inside Advanced options below.
-            </p>
-          </div>
-
-          <details id="ai-advanced-details" class="advanced-details">
-            <summary class="advanced-summary" data-i18n="modal.ai.advanced">Advanced options</summary>
-            <div class="advanced-fields">
-              <div class="field-group">
-                <label for="ai-model-input" class="field-label" data-i18n="modal.ai.modelLabel">Model name</label>
-                <input
-                  id="ai-model-input"
-                  name="model"
-                  type="text"
-                  class="text-input"
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder="gemini-2.5-flash"
-                >
-              </div>
-
-              <div class="field-group" id="ai-baseurl-group">
-                <label for="ai-baseurl-input" class="field-label" data-i18n="modal.ai.baseUrlLabel">Custom service web address</label>
-                <input
-                  id="ai-baseurl-input"
-                  name="baseUrl"
-                  type="url"
-                  class="text-input"
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder="https://api.groq.com/openai/v1/chat/completions"
-                >
-                <p class="field-hint" data-i18n="modal.ai.baseUrlHint">
-                  Leave empty to use the standard web address for the selected AI service.
-                </p>
-              </div>
-            </div>
-          </details>
-        </div>
-      </details>
-
-      <p id="ai-form-error" class="form-error" role="alert" hidden></p>
+      <div id="ai-provider-list" class="ai-provider-list"></div>
 
       <div class="privacy-note">
-        <p data-i18n="modal.ai.privacy1">Your key and notes stay in this browser and are never sent to our servers.</p>
-        <p data-i18n="modal.ai.privacy2">Saved only on this device. Clear your key anytime if you share this computer.</p>
+        <p data-i18n="modal.ai.privacy1">Your keys and notes stay in this browser and are never sent to our servers.</p>
+        <p data-i18n="modal.ai.privacy2">Saved only on this device. Clear any key anytime if you share this computer.</p>
       </div>
 
       <div class="modal-actions">
-        <button type="button" id="ai-remove-btn" class="btn-danger-ghost" data-i18n="modal.ai.remove" hidden>
-          Disconnect &amp; remove key
+        <button type="button" id="ai-remove-btn" class="btn-danger-ghost" data-i18n="modal.ai.removeAll" hidden>
+          Clear all keys
         </button>
         <div class="modal-actions-right">
-          <button type="button" id="ai-cancel-btn" class="btn-secondary" data-i18n="modal.ai.cancel">Cancel</button>
-          <button type="submit" id="ai-save-btn" class="btn-primary" data-i18n="modal.ai.save">Save &amp; Continue</button>
+          <button type="button" id="ai-done-btn" class="btn-secondary" data-i18n="modal.ai.done">Done</button>
         </div>
       </div>
-    </form>
+    </div>
   </dialog>
 
   <!-- Plan Upcoming Exam Dialog -->

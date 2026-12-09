@@ -8,26 +8,64 @@
   var MAX_HISTORY_ITEMS = 30;
   var DEFAULT_WEEKLY_GOAL = 5;
 
+  var PROVIDER_ORDER = ['openrouter', 'gemini', 'anthropic', 'openai', 'deepseek', 'groq', 'compatible'];
+
   var PROVIDER_DEFAULTS = {
     openrouter: {
       label: 'OpenRouter',
       defaultModel: 'google/gemini-2.5-flash',
-      defaultBaseUrl: 'https://openrouter.ai/api/v1/chat/completions'
+      defaultBaseUrl: 'https://openrouter.ai/api/v1/chat/completions',
+      requiresKey: true,
+      keyPlaceholder: 'sk-or-v1-...',
+      dashboardUrl: 'https://openrouter.ai/keys'
     },
     gemini: {
       label: 'Google Gemini',
       defaultModel: 'gemini-2.5-flash',
-      defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/models'
+      defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/models',
+      requiresKey: true,
+      keyPlaceholder: 'AIza...',
+      dashboardUrl: 'https://aistudio.google.com/apikey'
+    },
+    anthropic: {
+      label: 'Anthropic',
+      defaultModel: 'claude-3-5-haiku-latest',
+      defaultBaseUrl: 'https://api.anthropic.com/v1/messages',
+      requiresKey: true,
+      keyPlaceholder: 'sk-ant-...',
+      dashboardUrl: 'https://console.anthropic.com/settings/keys'
     },
     openai: {
       label: 'OpenAI',
       defaultModel: 'gpt-4o-mini',
-      defaultBaseUrl: 'https://api.openai.com/v1/chat/completions'
+      defaultBaseUrl: 'https://api.openai.com/v1/chat/completions',
+      requiresKey: true,
+      keyPlaceholder: 'sk-...',
+      dashboardUrl: 'https://platform.openai.com/api-keys'
+    },
+    deepseek: {
+      label: 'DeepSeek',
+      defaultModel: 'deepseek-chat',
+      defaultBaseUrl: 'https://api.deepseek.com/chat/completions',
+      requiresKey: true,
+      keyPlaceholder: 'sk-...',
+      dashboardUrl: 'https://platform.deepseek.com/api_keys'
+    },
+    groq: {
+      label: 'Groq',
+      defaultModel: 'llama-3.3-70b-versatile',
+      defaultBaseUrl: 'https://api.groq.com/openai/v1/chat/completions',
+      requiresKey: true,
+      keyPlaceholder: 'gsk_...',
+      dashboardUrl: 'https://console.groq.com/keys'
     },
     compatible: {
-      label: 'Other compatible AI service',
+      label: 'Custom / Local AI',
       defaultModel: 'llama-3.3-70b-versatile',
-      defaultBaseUrl: ''
+      defaultBaseUrl: '',
+      requiresKey: false,
+      keyPlaceholder: 'Optional for local models',
+      dashboardUrl: ''
     }
   };
 
@@ -49,39 +87,188 @@
   }
 
   function isValidProvider(provider) {
-    return provider === 'openrouter' || provider === 'gemini' || provider === 'openai' || provider === 'compatible';
+    return Object.prototype.hasOwnProperty.call(PROVIDER_DEFAULTS, provider);
+  }
+
+  function isValidHttpUrl(value) {
+    if (typeof value !== 'string' || !value.trim()) return false;
+    var trimmed = value.trim();
+    if (typeof URL !== 'function') {
+      return /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(trimmed);
+    }
+    try {
+      var parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  function isProviderConfigured(provider, entry) {
+    if (!isValidProvider(provider) || !entry || typeof entry !== 'object') return false;
+    var key = typeof entry.apiKey === 'string' ? entry.apiKey.trim() : '';
+    var baseUrl = typeof entry.baseUrl === 'string' ? entry.baseUrl.trim() : '';
+    if (provider === 'compatible') {
+      return isValidHttpUrl(baseUrl);
+    }
+    return key.length > 0;
+  }
+
+  function isAIConnected(config) {
+    return Boolean(config && isProviderConfigured(config.provider, config));
+  }
+
+  function normalizeProviderEntry(entry) {
+    if (!entry || typeof entry !== 'object') {
+      return { apiKey: '', model: '', baseUrl: '' };
+    }
+    return {
+      apiKey: typeof entry.apiKey === 'string' ? entry.apiKey.trim() : '',
+      model: typeof entry.model === 'string' ? entry.model.trim() : '',
+      baseUrl: typeof entry.baseUrl === 'string' ? entry.baseUrl.trim() : ''
+    };
+  }
+
+  function createEmptyAIState() {
+    var providers = {};
+    PROVIDER_ORDER.forEach(function (p) {
+      providers[p] = { apiKey: '', model: '', baseUrl: '' };
+    });
+    return {
+      version: 2,
+      activeProvider: null,
+      providers: providers
+    };
+  }
+
+  function buildActiveConfigFromState(state) {
+    if (!state || !state.activeProvider || !isValidProvider(state.activeProvider)) return null;
+    var provider = state.activeProvider;
+    var entry = state.providers[provider];
+    if (!isProviderConfigured(provider, entry)) return null;
+    var defaults = PROVIDER_DEFAULTS[provider];
+    return {
+      provider: provider,
+      apiKey: entry.apiKey,
+      model: entry.model || defaults.defaultModel,
+      baseUrl: entry.baseUrl || ''
+    };
+  }
+
+  function getAIState() {
+    var empty = createEmptyAIState();
+    var raw = safeRead(AI_CONFIG_KEY);
+    if (!raw) return empty;
+    try {
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') { safeRemove(AI_CONFIG_KEY); return empty; }
+
+      if (parsed.providers && typeof parsed.providers === 'object') {
+        PROVIDER_ORDER.forEach(function (p) {
+          if (parsed.providers[p]) {
+            empty.providers[p] = normalizeProviderEntry(parsed.providers[p]);
+          }
+        });
+        var candidate = isValidProvider(parsed.activeProvider) ? parsed.activeProvider : null;
+        if (candidate && isProviderConfigured(candidate, empty.providers[candidate])) {
+          empty.activeProvider = candidate;
+        } else {
+          var firstReady = PROVIDER_ORDER.find(function (p) {
+            return isProviderConfigured(p, empty.providers[p]);
+          });
+          empty.activeProvider = firstReady || null;
+        }
+        return empty;
+      }
+
+      // Migrate v1 single-provider config cleanly
+      var legacyProvider = isValidProvider(parsed.provider) ? parsed.provider : 'gemini';
+      var legacyEntry = normalizeProviderEntry(parsed);
+      empty.providers[legacyProvider] = legacyEntry;
+      if (isProviderConfigured(legacyProvider, legacyEntry)) {
+        empty.activeProvider = legacyProvider;
+      }
+      return empty;
+    } catch (_err) {
+      safeRemove(AI_CONFIG_KEY);
+      return empty;
+    }
+  }
+
+  function writeAIState(state) {
+    var hasAnyData = PROVIDER_ORDER.some(function (p) {
+      var e = state.providers[p];
+      return Boolean(e && (e.apiKey || e.model || e.baseUrl));
+    });
+    if (!hasAnyData) {
+      safeRemove(AI_CONFIG_KEY);
+      return;
+    }
+    safeWrite(AI_CONFIG_KEY, JSON.stringify({
+      version: 2,
+      activeProvider: state.activeProvider,
+      providers: state.providers
+    }));
   }
 
   function getAIConfig() {
-    var raw = safeRead(AI_CONFIG_KEY);
-    if (!raw) return null;
-    try {
-      var parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') { safeRemove(AI_CONFIG_KEY); return null; }
-      var provider = isValidProvider(parsed.provider) ? parsed.provider : 'gemini';
-      var apiKey = typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '';
-      if (!apiKey) { safeRemove(AI_CONFIG_KEY); return null; }
-      var defaults = PROVIDER_DEFAULTS[provider];
-      return {
-        provider: provider,
-        apiKey: apiKey,
-        model: typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : defaults.defaultModel,
-        baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl.trim() : ''
-      };
-    } catch (_err) { safeRemove(AI_CONFIG_KEY); return null; }
+    return buildActiveConfigFromState(getAIState());
   }
 
   function saveAIConfig(input) {
     var provider = isValidProvider(input && input.provider) ? input.provider : 'gemini';
-    var defaults = PROVIDER_DEFAULTS[provider];
-    var normalized = {
-      provider: provider,
-      apiKey: input && typeof input.apiKey === 'string' ? input.apiKey.trim() : '',
-      model: input && typeof input.model === 'string' && input.model.trim() ? input.model.trim() : defaults.defaultModel,
-      baseUrl: input && typeof input.baseUrl === 'string' ? input.baseUrl.trim() : ''
+    var state = getAIState();
+    var current = state.providers[provider] || { apiKey: '', model: '', baseUrl: '' };
+    var nextEntry = {
+      apiKey: input && Object.prototype.hasOwnProperty.call(input, 'apiKey')
+        ? String(input.apiKey || '').trim()
+        : current.apiKey,
+      model: input && Object.prototype.hasOwnProperty.call(input, 'model')
+        ? String(input.model || '').trim()
+        : current.model,
+      baseUrl: input && Object.prototype.hasOwnProperty.call(input, 'baseUrl')
+        ? String(input.baseUrl || '').trim()
+        : current.baseUrl
     };
-    safeWrite(AI_CONFIG_KEY, JSON.stringify(normalized));
-    return normalized;
+    state.providers[provider] = nextEntry;
+
+    var shouldActivate = !(input && input.activate === false);
+    if (shouldActivate && isProviderConfigured(provider, nextEntry)) {
+      state.activeProvider = provider;
+    } else if (state.activeProvider === provider && !isProviderConfigured(provider, nextEntry)) {
+      var fallbackReady = PROVIDER_ORDER.find(function (p) {
+        return isProviderConfigured(p, state.providers[p]);
+      });
+      state.activeProvider = fallbackReady || null;
+    }
+
+    writeAIState(state);
+    return buildActiveConfigFromState(state);
+  }
+
+  function setActiveAIProvider(provider) {
+    if (!isValidProvider(provider)) return getAIConfig();
+    var state = getAIState();
+    if (!isProviderConfigured(provider, state.providers[provider])) {
+      return buildActiveConfigFromState(state);
+    }
+    state.activeProvider = provider;
+    writeAIState(state);
+    return buildActiveConfigFromState(state);
+  }
+
+  function removeAIProvider(provider) {
+    if (!isValidProvider(provider)) return getAIConfig();
+    var state = getAIState();
+    state.providers[provider] = { apiKey: '', model: '', baseUrl: '' };
+    if (state.activeProvider === provider) {
+      var nextReady = PROVIDER_ORDER.find(function (p) {
+        return isProviderConfigured(p, state.providers[p]);
+      });
+      state.activeProvider = nextReady || null;
+    }
+    writeAIState(state);
+    return buildActiveConfigFromState(state);
   }
 
   function clearAIConfig() { safeRemove(AI_CONFIG_KEY); }
@@ -349,10 +536,16 @@
   }
 
   app.Storage = {
+    PROVIDER_ORDER: PROVIDER_ORDER,
     PROVIDER_DEFAULTS: PROVIDER_DEFAULTS,
     DEFAULT_WEEKLY_GOAL: DEFAULT_WEEKLY_GOAL,
+    isProviderConfigured: isProviderConfigured,
+    isAIConnected: isAIConnected,
+    getAIState: getAIState,
     getAIConfig: getAIConfig,
     saveAIConfig: saveAIConfig,
+    setActiveAIProvider: setActiveAIProvider,
+    removeAIProvider: removeAIProvider,
     clearAIConfig: clearAIConfig,
     normalizeConfig: normalizeConfig,
     getSession: getSession,
