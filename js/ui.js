@@ -28,9 +28,11 @@
   var lastFocusedBeforeAIModal = null;
   var lastFocusedBeforePlanModal = null;
   var lastFocusedBeforeProfileModal = null;
+  var lastFocusedBeforeNotesModal = null;
   var lastRenderedViewKey = '';
   var expandedProviderConfigs = {};
   var aiModalErrorState = { provider: null, message: '' };
+  var resultsFilter = 'all';
 
   function t(key, vars) {
     return app.I18n.t(key, vars);
@@ -40,6 +42,16 @@
     var node = document.createElement(tag);
     if (className) node.className = className;
     if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function formattedEl(tag, className, text) {
+    var node = el(tag, className);
+    if (app.Ingest && typeof app.Ingest.renderFormattedText === 'function') {
+      app.Ingest.renderFormattedText(node, text);
+    } else {
+      node.textContent = text !== undefined && text !== null ? String(text) : '';
+    }
     return node;
   }
 
@@ -151,6 +163,22 @@
       { tag: 'rect', x: '4', y: '13', width: '16', height: '6', rx: '1.8', stroke: 'currentColor', 'stroke-width': '1.8' },
       { tag: 'circle', cx: '8', cy: '8', r: '1', fill: 'currentColor' },
       { tag: 'circle', cx: '8', cy: '16', r: '1', fill: 'currentColor' }
+    ],
+    volume: [
+      { d: 'M11 5L6 9H3V15H6L11 19V5Z', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' },
+      { d: 'M15.5 8.5C16.8 9.8 16.8 14.2 15.5 15.5M18.5 6C21 8.8 21 15.2 18.5 18', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round' }
+    ],
+    layers: [
+      { d: 'M12 3L3 8L12 13L21 8L12 3Z', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' },
+      { d: 'M3 12.5L12 17.5L21 12.5M3 16.5L12 21.5L21 16.5', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }
+    ],
+    printer: [
+      { d: 'M7 8V4H17V8M7 17H5A2 2 0 0 1 3 15V10A2 2 0 0 1 5 8H19A2 2 0 0 1 21 10V15A2 2 0 0 1 19 17H17', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' },
+      { tag: 'rect', x: '7', y: '14', width: '10', height: '6', rx: '1', stroke: 'currentColor', 'stroke-width': '1.8' }
+    ],
+    camera: [
+      { d: 'M4 8.5A2 2 0 0 1 6 6.5H8.5L10 4.5H14L15.5 6.5H18A2 2 0 0 1 20 8.5V17.5A2 2 0 0 1 18 19.5H6A2 2 0 0 1 4 17.5V8.5Z', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' },
+      { tag: 'circle', cx: '12', cy: '13', r: '3.2', stroke: 'currentColor', 'stroke-width': '1.8' }
     ]
   };
 
@@ -227,9 +255,41 @@
     });
   }
 
+  function syncSidebarTooltips(collapsed) {
+    var isCollapsed = typeof collapsed === 'boolean'
+      ? collapsed
+      : Boolean(els.appShell && els.appShell.getAttribute('data-sidebar-collapsed') === 'true');
+    var items = [
+      els.sidebarCollapseBtn,
+      els.aiStatusBtn,
+      els.sidebarThemeCycleBtn,
+      els.sidebarProfileBtn
+    ].concat(els.navItems || []);
+
+    items.forEach(function (node) {
+      if (!node || typeof node.getAttribute !== 'function') return;
+      if (isCollapsed) {
+        var titleText = node.getAttribute('title');
+        var backupText = node.getAttribute('data-title-backup');
+        var tip = titleText || backupText || node.getAttribute('aria-label') || '';
+        if (titleText) node.setAttribute('data-title-backup', titleText);
+        if (tip) node.setAttribute('data-tooltip', tip);
+        node.removeAttribute('title');
+      } else {
+        var restored = node.getAttribute('data-title-backup');
+        if (restored) {
+          node.setAttribute('title', restored);
+          node.removeAttribute('data-title-backup');
+        }
+        node.removeAttribute('data-tooltip');
+      }
+    });
+  }
+
   function setSidebarCollapsed(collapsed) {
     els.appShell.setAttribute('data-sidebar-collapsed', collapsed ? 'true' : 'false');
     els.sidebarCollapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    syncSidebarTooltips(Boolean(collapsed));
   }
 
   function setMobileDrawerOpen(open) {
@@ -313,6 +373,8 @@
       btn.setAttribute('title', ariaText);
     });
 
+    syncSidebarTooltips();
+
     return resolved;
   }
 
@@ -337,6 +399,21 @@
     if (!node || !node.isConnected || typeof node.focus !== 'function') return false;
     var rects = typeof node.getClientRects === 'function' ? node.getClientRects() : null;
     return Boolean(rects && rects.length > 0);
+  }
+
+  function restoreModalFocus(savedEl, preferredFallbacks) {
+    if (isElementFocusable(savedEl)) {
+      savedEl.focus();
+      return;
+    }
+    var list = Array.isArray(preferredFallbacks) ? preferredFallbacks : [];
+    list = list.concat([els.aiStatusBtn, els.mobileAiStatusBtn, els.sidebarProfileBtn, els.mainPanel]);
+    for (var i = 0; i < list.length; i++) {
+      if (isElementFocusable(list[i])) {
+        list[i].focus();
+        return;
+      }
+    }
   }
 
   function createKeyVisibilityToggle(inputEl) {
@@ -542,7 +619,7 @@
           return;
         }
         var rawUrl = drawerBaseUrlInput ? drawerBaseUrlInput.value.trim() : entry.baseUrl;
-        if (rawUrl && !/^https?:\/\/\S+/i.test(rawUrl)) {
+        if (rawUrl && !app.Storage.isValidAIUrl(rawUrl)) {
           expandedProviderConfigs[provider] = true;
           showCardError(t('modal.ai.errUrl'), drawerBaseUrlInput);
           return;
@@ -672,7 +749,7 @@
         var nextModel = drawerModelInput ? drawerModelInput.value.trim() : '';
 
         if (provider === 'compatible') {
-          if (!/^https?:\/\/\S+/i.test(nextUrl)) {
+          if (!app.Storage.isValidAIUrl(nextUrl)) {
             showCardError(t('modal.ai.errUrl'), drawerBaseUrlInput);
             return;
           }
@@ -689,7 +766,7 @@
           return;
         }
 
-        if (nextUrl && !/^https?:\/\/\S+/i.test(nextUrl)) {
+        if (nextUrl && !app.Storage.isValidAIUrl(nextUrl)) {
           showCardError(t('modal.ai.errUrl'), drawerBaseUrlInput);
           return;
         }
@@ -796,6 +873,7 @@
     if (!els.aiDialog.open) {
       if (typeof els.aiDialog.showModal === 'function') els.aiDialog.showModal();
       else els.aiDialog.setAttribute('open', 'open');
+      if (app.Motion && app.Motion.animateDialogOpen) app.Motion.animateDialogOpen(els.aiDialog);
     }
 
     if (els.aiDialogClose) {
@@ -804,12 +882,14 @@
   }
 
   function closeAIConnectModal(options) {
-    if (els.aiDialog.open) {
-      if (typeof els.aiDialog.close === 'function') els.aiDialog.close();
+    if (els.aiDialog && (els.aiDialog.open || els.aiDialog.hasAttribute('open'))) {
+      if (typeof els.aiDialog.close === 'function' && els.aiDialog.open) els.aiDialog.close();
       else els.aiDialog.removeAttribute('open');
     }
-    if (options && options.restoreFocus !== false && isElementFocusable(lastFocusedBeforeAIModal)) {
-      lastFocusedBeforeAIModal.focus();
+    var target = lastFocusedBeforeAIModal;
+    lastFocusedBeforeAIModal = null;
+    if (!options || options.restoreFocus !== false) {
+      restoreModalFocus(target, [els.aiStatusBtn, els.mobileAiStatusBtn]);
     }
   }
 
@@ -825,17 +905,20 @@
     if (!els.planDialog.open) {
       if (typeof els.planDialog.showModal === 'function') els.planDialog.showModal();
       else els.planDialog.setAttribute('open', 'open');
+      if (app.Motion && app.Motion.animateDialogOpen) app.Motion.animateDialogOpen(els.planDialog);
     }
     els.planTitleInput.focus();
   }
 
   function closePlanExamModal(options) {
-    if (els.planDialog.open) {
-      if (typeof els.planDialog.close === 'function') els.planDialog.close();
+    if (els.planDialog && (els.planDialog.open || els.planDialog.hasAttribute('open'))) {
+      if (typeof els.planDialog.close === 'function' && els.planDialog.open) els.planDialog.close();
       else els.planDialog.removeAttribute('open');
     }
-    if (options && options.restoreFocus !== false && lastFocusedBeforePlanModal && typeof lastFocusedBeforePlanModal.focus === 'function') {
-      lastFocusedBeforePlanModal.focus();
+    var target = lastFocusedBeforePlanModal;
+    lastFocusedBeforePlanModal = null;
+    if (!options || options.restoreFocus !== false) {
+      restoreModalFocus(target, [els.mainPanel]);
     }
   }
 
@@ -847,22 +930,87 @@
       els.profileThemeSelect.value = normalizeThemePref(meta.theme);
     }
     els.profileLanguageSelect.value = meta.language || 'auto';
+    if (els.profileGoalInput) {
+      els.profileGoalInput.value = String(meta.weeklyGoalTarget || 5);
+    }
+    if (els.profileBackupStatus) {
+      els.profileBackupStatus.hidden = true;
+      els.profileBackupStatus.textContent = '';
+    }
 
     if (!els.profileDialog.open) {
       if (typeof els.profileDialog.showModal === 'function') els.profileDialog.showModal();
       else els.profileDialog.setAttribute('open', 'open');
+      if (app.Motion && app.Motion.animateDialogOpen) app.Motion.animateDialogOpen(els.profileDialog);
     }
     els.profileNameInput.focus();
   }
 
   function closeProfileModal(options) {
-    if (els.profileDialog.open) {
-      if (typeof els.profileDialog.close === 'function') els.profileDialog.close();
+    if (els.profileDialog && (els.profileDialog.open || els.profileDialog.hasAttribute('open'))) {
+      if (typeof els.profileDialog.close === 'function' && els.profileDialog.open) els.profileDialog.close();
       else els.profileDialog.removeAttribute('open');
     }
-    if (options && options.restoreFocus !== false && lastFocusedBeforeProfileModal && typeof lastFocusedBeforeProfileModal.focus === 'function') {
-      lastFocusedBeforeProfileModal.focus();
+    var target = lastFocusedBeforeProfileModal;
+    lastFocusedBeforeProfileModal = null;
+    if (!options || options.restoreFocus !== false) {
+      restoreModalFocus(target, [els.sidebarProfileBtn, els.mobileMenuBtn]);
     }
+  }
+
+  function openNotesRefModal(options) {
+    if (!els.notesRefDialog) return;
+    lastFocusedBeforeNotesModal = (options && options.focusTrigger) || document.activeElement;
+    var text = options && typeof options.notes === 'string' ? options.notes.trim() : '';
+    if (els.notesRefBody) {
+      if (text) {
+        app.Ingest.renderFormattedText(els.notesRefBody, text);
+      } else {
+        els.notesRefBody.textContent = t('modal.notesRef.empty');
+      }
+    }
+    if (!els.notesRefDialog.open) {
+      if (typeof els.notesRefDialog.showModal === 'function') els.notesRefDialog.showModal();
+      else els.notesRefDialog.setAttribute('open', 'open');
+      if (app.Motion && app.Motion.animateDialogOpen) app.Motion.animateDialogOpen(els.notesRefDialog);
+    }
+    if (els.notesRefClose) els.notesRefClose.focus();
+  }
+
+  function closeNotesRefModal(options) {
+    if (!els.notesRefDialog) return;
+    if (els.notesRefDialog.open || els.notesRefDialog.hasAttribute('open')) {
+      if (typeof els.notesRefDialog.close === 'function' && els.notesRefDialog.open) els.notesRefDialog.close();
+      else els.notesRefDialog.removeAttribute('open');
+    }
+    var target = lastFocusedBeforeNotesModal;
+    lastFocusedBeforeNotesModal = null;
+    if (!options || options.restoreFocus !== false) {
+      restoreModalFocus(target, [els.mainPanel]);
+    }
+  }
+
+  function wireDialogBackdropAndEscape(dialogEl, closeFn) {
+    if (!dialogEl) return;
+    var pointerDownOnBackdrop = false;
+    dialogEl.addEventListener('cancel', function (e) {
+      e.preventDefault();
+      closeFn();
+    });
+    dialogEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && (dialogEl.open || dialogEl.hasAttribute('open'))) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFn();
+      }
+    });
+    dialogEl.addEventListener('pointerdown', function (e) {
+      pointerDownOnBackdrop = e.target === dialogEl;
+    });
+    dialogEl.addEventListener('click', function (e) {
+      if (e.target === dialogEl && pointerDownOnBackdrop) closeFn();
+      pointerDownOnBackdrop = false;
+    });
   }
 
   function updateStudyTimerDisplay(remainingMs) {
@@ -926,8 +1074,18 @@
     els.profileNameInput = document.getElementById('profile-name-input');
     els.profileThemeSelect = document.getElementById('profile-theme-select');
     els.profileLanguageSelect = document.getElementById('profile-language-select');
+    els.profileGoalInput = document.getElementById('profile-goal-input');
+    els.profileExportBtn = document.getElementById('profile-export-btn');
+    els.profileImportBtn = document.getElementById('profile-import-btn');
+    els.profileImportFile = document.getElementById('profile-import-file');
+    els.profileBackupStatus = document.getElementById('profile-backup-status');
     els.profileAiBtn = document.getElementById('profile-ai-btn');
     els.profileCancelBtn = document.getElementById('profile-cancel-btn');
+
+    els.notesRefDialog = document.getElementById('notes-ref-dialog');
+    els.notesRefBody = document.getElementById('notes-ref-body');
+    els.notesRefClose = document.getElementById('notes-ref-close');
+    els.notesRefDone = document.getElementById('notes-ref-done');
 
     app.Motion.attachInteractivePhysics(document.body);
 
@@ -939,6 +1097,12 @@
       setMobileDrawerOpen(!open);
     });
     els.sidebarBackdrop.addEventListener('click', function () { setMobileDrawerOpen(false); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && els.appShell && els.appShell.getAttribute('data-mobile-open') === 'true') {
+        setMobileDrawerOpen(false);
+        if (isElementFocusable(els.mobileMenuBtn)) els.mobileMenuBtn.focus();
+      }
+    });
     els.brandHomeLink.addEventListener('click', function (e) {
       e.preventDefault();
       setMobileDrawerOpen(false);
@@ -993,10 +1157,7 @@
 
     els.aiDoneBtn.addEventListener('click', function () { if (modalHandlers.onCancelConnectAI) modalHandlers.onCancelConnectAI(); });
     els.aiDialogClose.addEventListener('click', function () { if (modalHandlers.onCancelConnectAI) modalHandlers.onCancelConnectAI(); });
-    els.aiDialog.addEventListener('cancel', function (e) {
-      e.preventDefault();
-      if (modalHandlers.onCancelConnectAI) modalHandlers.onCancelConnectAI();
-    });
+    wireDialogBackdropAndEscape(els.aiDialog, function () { if (modalHandlers.onCancelConnectAI) modalHandlers.onCancelConnectAI(); });
     els.aiRemoveBtn.addEventListener('click', function () { if (modalHandlers.onRemoveAIConfig) modalHandlers.onRemoveAIConfig(); });
 
     els.planForm.addEventListener('submit', function (e) {
@@ -1022,6 +1183,7 @@
 
     els.planCancelBtn.addEventListener('click', function () { closePlanExamModal(); });
     els.planDialogClose.addEventListener('click', function () { closePlanExamModal(); });
+    wireDialogBackdropAndEscape(els.planDialog, closePlanExamModal);
     els.planRemoveBtn.addEventListener('click', function () {
       if (modalHandlers.onRemovePlannedExam) modalHandlers.onRemovePlannedExam();
     });
@@ -1029,19 +1191,51 @@
     els.profileForm.addEventListener('submit', function (e) {
       e.preventDefault();
       if (modalHandlers.onSaveProfile) {
+        var goalVal = els.profileGoalInput ? parseInt(els.profileGoalInput.value, 10) : 5;
         modalHandlers.onSaveProfile({
           userName: els.profileNameInput.value.trim(),
           theme: els.profileThemeSelect ? els.profileThemeSelect.value : 'auto',
-          language: els.profileLanguageSelect.value
+          language: els.profileLanguageSelect.value,
+          weeklyGoalTarget: Number.isFinite(goalVal) ? Math.max(1, Math.min(20, goalVal)) : 5
         });
       }
     });
     els.profileCancelBtn.addEventListener('click', function () { closeProfileModal(); });
     els.profileDialogClose.addEventListener('click', function () { closeProfileModal(); });
+    wireDialogBackdropAndEscape(els.profileDialog, closeProfileModal);
     els.profileAiBtn.addEventListener('click', function () {
       closeProfileModal({ restoreFocus: false });
       if (modalHandlers.onOpenConnectAI) modalHandlers.onOpenConnectAI(els.aiStatusBtn);
     });
+
+    if (els.profileExportBtn) {
+      els.profileExportBtn.addEventListener('click', function () {
+        if (modalHandlers.onExportBackup) modalHandlers.onExportBackup();
+      });
+    }
+    if (els.profileImportBtn && els.profileImportFile) {
+      els.profileImportBtn.addEventListener('click', function () { els.profileImportFile.click(); });
+      els.profileImportFile.addEventListener('change', function () {
+        var file = els.profileImportFile.files && els.profileImportFile.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          var res = modalHandlers.onImportBackup ? modalHandlers.onImportBackup(String(reader.result || '')) : null;
+          if (els.profileBackupStatus && res) {
+            els.profileBackupStatus.textContent = res.ok
+              ? t('modal.profile.importSuccess', { sets: res.counts.studySets, history: res.counts.history })
+              : t('modal.profile.importErr');
+            els.profileBackupStatus.hidden = false;
+          }
+        };
+        reader.readAsText(file);
+        els.profileImportFile.value = '';
+      });
+    }
+
+    if (els.notesRefClose) els.notesRefClose.addEventListener('click', function () { closeNotesRefModal(); });
+    if (els.notesRefDone) els.notesRefDone.addEventListener('click', function () { closeNotesRefModal(); });
+    wireDialogBackdropAndEscape(els.notesRefDialog, closeNotesRefModal);
   }
 
   function applyViewTransition(viewKey, staggerSelector) {
@@ -1113,68 +1307,7 @@
     greetRow.appendChild(greetText);
     stack.appendChild(greetRow);
 
-    // 2. Time to Review Card
-    var reviewCard = el('section', 'review-prompt-card');
-    var revLeft = el('div', 'hero-notice-left');
-    var revIcon = el('span', 'review-prompt-icon');
-    revIcon.appendChild(svgIcon(ICONS.target, 20));
-    revLeft.appendChild(revIcon);
-
-    var revCopy = el('div');
-    var revActions = el('div', 'banner-actions-row');
-
-    if (vm.savedSession && vm.savedSession.view === 'study') {
-      var ansCount = Object.keys(vm.savedSession.answers || {}).length;
-      var qTotal = vm.savedSession.exam.questions.length;
-      revCopy.appendChild(el('h2', 'banner-title', t('home.resumeTitle')));
-      revCopy.appendChild(el('p', 'banner-sub', t('home.resumeDesc', {
-        title: vm.savedSession.exam.examTitle,
-        answered: ansCount,
-        total: qTotal
-      })));
-      var timeMeta = el('p', 'review-time-meta');
-      timeMeta.appendChild(svgIcon(ICONS.clock, 13));
-      timeMeta.appendChild(el('span', '', t('home.reviewTime')));
-      revCopy.appendChild(timeMeta);
-
-      var resBtn = el('button', 'btn-primary', t('home.resumeBtn'));
-      resBtn.type = 'button';
-      resBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
-      resBtn.addEventListener('click', handlers.onResumeSession);
-      revActions.appendChild(resBtn);
-
-      var discBtn = el('button', 'btn-ghost', t('home.discard'));
-      discBtn.type = 'button';
-      discBtn.addEventListener('click', handlers.onDiscardSession);
-      revActions.appendChild(discBtn);
-    } else {
-      revCopy.appendChild(el('h2', 'banner-title', t('home.reviewTitle')));
-      var daysMsg = stats.daysSinceLastPractice === null
-        ? t('home.reviewDescEmpty')
-        : stats.daysSinceLastPractice === 0
-          ? t('home.reviewDescToday')
-          : stats.daysSinceLastPractice === 1
-            ? t('home.reviewDescOneDay')
-            : t('home.reviewDescDays', { days: stats.daysSinceLastPractice });
-      revCopy.appendChild(el('p', 'banner-sub', daysMsg));
-      var timeMeta2 = el('p', 'review-time-meta');
-      timeMeta2.appendChild(svgIcon(ICONS.clock, 13));
-      timeMeta2.appendChild(el('span', '', t('home.reviewTime')));
-      revCopy.appendChild(timeMeta2);
-
-      var revCta = el('button', 'btn-primary', t('home.reviewBtn'));
-      revCta.type = 'button';
-      revCta.appendChild(svgIcon(ICONS.arrowRight, 16));
-      revCta.addEventListener('click', function () { handlers.onNavigate('create'); });
-      revActions.appendChild(revCta);
-    }
-
-    revLeft.appendChild(revCopy);
-    reviewCard.appendChild(revLeft);
-    reviewCard.appendChild(revActions);
-    stack.appendChild(reviewCard);
-
-    // 3. OpenRouter async connection status or Warm Next-Step Banner
+    // Optional OpenRouter auth progress/success banner
     if (vm.authBanner && vm.authBanner.type === 'busy') {
       var authBusy = el('div', 'inline-banner inline-banner--busy ai-auth-banner');
       var authBusyLeft = el('span', 'busy-indicator');
@@ -1187,32 +1320,101 @@
       authOk.appendChild(svgIcon(ICONS.check, 16));
       authOk.appendChild(el('span', '', vm.authBanner.message));
       stack.appendChild(authOk);
-    } else if (!vm.aiConnected) {
-      var notice = el('section', 'hero-notice-banner');
-      var noticeLeft = el('div', 'hero-notice-left');
-      var noticeTile = el('span', 'badge-tile badge-tile--warm');
-      noticeTile.appendChild(svgIcon(ICONS.sparkle, 20));
-      noticeLeft.appendChild(noticeTile);
-
-      var noticeCopy = el('div');
-      noticeCopy.appendChild(el('p', 'eyebrow-label eyebrow-label--warm', t('home.nextStep')));
-      noticeCopy.appendChild(el('h2', 'banner-title', t('home.connectTitle')));
-      noticeCopy.appendChild(el('p', 'banner-sub', t('home.connectDesc')));
-      noticeLeft.appendChild(noticeCopy);
-
-      var noticeActions = el('div', 'banner-actions-row');
-      var connectBtn = el('button', 'btn-primary', t('home.connectBtn'));
-      connectBtn.type = 'button';
-      connectBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
-      connectBtn.addEventListener('click', function () { handlers.onOpenConnectAI(connectBtn); });
-      noticeActions.appendChild(connectBtn);
-
-      notice.appendChild(noticeLeft);
-      notice.appendChild(noticeActions);
-      stack.appendChild(notice);
     }
 
-    // 4. 3-Column KPI Stat Cards
+    // 2. One Smart Adaptive Hero Card (Resume -> Due Flashcards -> Weak Topics -> 1-Click Demo / Onboarding)
+    var hasActiveSession = Boolean(vm.savedSession && vm.savedSession.view === 'study');
+    var hasDueCards = stats.dueFlashcardsCount > 0;
+    var weakTopicEntry = stats.persistentWeakTopics && stats.persistentWeakTopics.find(function (w) { return Boolean(w.latestHistoryId); });
+    var hasWeakFocus = Boolean(weakTopicEntry);
+
+    var heroCard = el('section', 'review-prompt-card' + (!hasActiveSession && !hasDueCards && !hasWeakFocus ? ' hero-card--demo' : ''));
+    var heroLeft = el('div', 'hero-notice-left');
+    var heroIcon = el('span', 'review-prompt-icon');
+    heroIcon.appendChild(svgIcon(hasDueCards ? ICONS.layers : hasWeakFocus ? ICONS.sparkle : ICONS.target, 20));
+    heroLeft.appendChild(heroIcon);
+
+    var heroCopy = el('div');
+    var heroActions = el('div', 'banner-actions-row');
+
+    if (hasActiveSession) {
+      var ansCount = Object.keys(vm.savedSession.answers || {}).length;
+      var qTotal = vm.savedSession.exam.questions.length;
+      heroCopy.appendChild(el('h2', 'banner-title', t('home.resumeTitle')));
+      heroCopy.appendChild(el('p', 'banner-sub', t('home.resumeDesc', {
+        title: vm.savedSession.exam.examTitle,
+        answered: ansCount,
+        total: qTotal
+      })));
+
+      var resBtn = el('button', 'btn-primary', t('home.resumeBtn'));
+      resBtn.type = 'button';
+      resBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
+      resBtn.addEventListener('click', handlers.onResumeSession);
+      heroActions.appendChild(resBtn);
+
+      var discBtn = el('button', 'btn-ghost', t('home.discard'));
+      discBtn.type = 'button';
+      discBtn.addEventListener('click', handlers.onDiscardSession);
+      heroActions.appendChild(discBtn);
+    } else if (hasDueCards) {
+      heroCopy.appendChild(el('h2', 'banner-title', t('home.dueCardsTitle', { count: stats.dueFlashcardsCount })));
+      heroCopy.appendChild(el('p', 'banner-sub', t('home.dueCardsDesc')));
+
+      var fcBtn = el('button', 'btn-primary', t('home.dueCardsBtn'));
+      fcBtn.type = 'button';
+      fcBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
+      fcBtn.addEventListener('click', function () { handlers.onOpenFlashcards(null); });
+      heroActions.appendChild(fcBtn);
+
+      var createSecondary = el('button', 'btn-secondary', t('home.focusDefaultBtn'));
+      createSecondary.type = 'button';
+      createSecondary.addEventListener('click', function () { handlers.onNavigate('create'); });
+      heroActions.appendChild(createSecondary);
+    } else if (hasWeakFocus) {
+      var topicNames = stats.persistentWeakTopics.slice(0, 3).map(function (w) { return w.topicTag; }).join(', ');
+      heroCopy.appendChild(el('h2', 'banner-title', t('home.heroWeakTitle')));
+      heroCopy.appendChild(el('p', 'banner-sub', t('home.heroWeakDesc', { topics: topicNames })));
+
+      var drillCta = el('button', 'btn-primary', t('home.heroWeakBtn'));
+      drillCta.type = 'button';
+      drillCta.appendChild(svgIcon(ICONS.arrowRight, 16));
+      drillCta.addEventListener('click', function () { handlers.onReDrillFromHistory(weakTopicEntry.latestHistoryId); });
+      heroActions.appendChild(drillCta);
+
+      var newTestSec = el('button', 'btn-secondary', t('results.newTest'));
+      newTestSec.type = 'button';
+      newTestSec.addEventListener('click', function () { handlers.onNavigate('create'); });
+      heroActions.appendChild(newTestSec);
+    } else {
+      heroCopy.appendChild(el('h2', 'banner-title', t('home.demoTitle')));
+      heroCopy.appendChild(el('p', 'banner-sub', t('home.demoDesc')));
+
+      var demoBtn = el('button', 'btn-primary', t('home.demoBtn'));
+      demoBtn.type = 'button';
+      demoBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
+      demoBtn.addEventListener('click', handlers.onLaunchDemo);
+      heroActions.appendChild(demoBtn);
+
+      var ownBtn = el('button', 'btn-secondary', t('home.demoCreateBtn'));
+      ownBtn.type = 'button';
+      ownBtn.addEventListener('click', function () { handlers.onNavigate('create'); });
+      heroActions.appendChild(ownBtn);
+
+      if (!vm.aiConnected) {
+        var connLink = el('button', 'hero-sub-link', t('home.demoConnectLink'));
+        connLink.type = 'button';
+        connLink.addEventListener('click', function () { handlers.onOpenConnectAI(connLink); });
+        heroActions.appendChild(connLink);
+      }
+    }
+
+    heroLeft.appendChild(heroCopy);
+    heroCard.appendChild(heroLeft);
+    heroCard.appendChild(heroActions);
+    stack.appendChild(heroCard);
+
+    // 3. 3-Column KPI Stat Cards (with inline Weekly Goal Control)
     var kpiGrid = el('div', 'kpi-grid-3');
 
     var streakCard = el('article', 'kpi-card kpi-card--orange');
@@ -1232,9 +1434,31 @@
     var goalCard = el('article', 'kpi-card kpi-card--green');
     var gHead = el('div', 'kpi-card-head');
     gHead.appendChild(el('span', 'kpi-label', t('home.weeklyLabel')));
+    var gHeadRight = el('div', 'goal-head-right');
+    var stepper = el('div', 'goal-stepper');
+    var decBtn = el('button', 'goal-step-btn', '−');
+    decBtn.type = 'button';
+    decBtn.setAttribute('aria-label', t('home.goalDecrease'));
+    decBtn.title = t('home.goalDecrease');
+    decBtn.disabled = stats.weeklyTarget <= 1;
+    decBtn.addEventListener('click', function () {
+      handlers.onChangeWeeklyGoal(Math.max(1, stats.weeklyTarget - 1));
+    });
+    var incBtn = el('button', 'goal-step-btn', '+');
+    incBtn.type = 'button';
+    incBtn.setAttribute('aria-label', t('home.goalIncrease'));
+    incBtn.title = t('home.goalIncrease');
+    incBtn.disabled = stats.weeklyTarget >= 20;
+    incBtn.addEventListener('click', function () {
+      handlers.onChangeWeeklyGoal(Math.min(20, stats.weeklyTarget + 1));
+    });
+    stepper.appendChild(decBtn);
+    stepper.appendChild(incBtn);
+    gHeadRight.appendChild(stepper);
     var gIcon = el('span', 'kpi-icon-circle kpi-icon-circle--green');
     gIcon.appendChild(svgIcon(ICONS.target, 17));
-    gHead.appendChild(gIcon);
+    gHeadRight.appendChild(gIcon);
+    gHead.appendChild(gHeadRight);
     goalCard.appendChild(gHead);
     var gValRow = el('div', 'kpi-value-row');
     gValRow.appendChild(el('span', 'kpi-value', String(stats.weeklyCount)));
@@ -1272,34 +1496,7 @@
     kpiGrid.appendChild(nextCard);
     stack.appendChild(kpiGrid);
 
-    // 5. Today's Focus Banner
-    var focus = el('section', 'focus-banner');
-    var fLeft = el('div', 'hero-notice-left');
-    var fTile = el('span', 'badge-tile badge-tile--purple');
-    fTile.appendChild(svgIcon(ICONS.sparkle, 20));
-    fLeft.appendChild(fTile);
-    var fCopy = el('div');
-    fCopy.appendChild(el('p', 'eyebrow-label eyebrow-label--purple', t('home.focusEyebrow')));
-    var hasWeakFocus = stats.latestWeakTopics.length > 0 && vm.history.length > 0 && vm.history[0].notes;
-    if (hasWeakFocus) {
-      fCopy.appendChild(el('p', 'banner-sub', t('home.focusWeak', { topics: stats.latestWeakTopics.slice(0, 3).join(', ') })));
-    } else {
-      fCopy.appendChild(el('p', 'banner-sub', t('home.focusDefault')));
-    }
-    fLeft.appendChild(fCopy);
-    focus.appendChild(fLeft);
-
-    var focusBtn = el('button', 'btn-primary', hasWeakFocus ? t('home.focusWeakBtn') : t('home.focusDefaultBtn'));
-    focusBtn.type = 'button';
-    focusBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
-    focusBtn.addEventListener('click', function () {
-      if (hasWeakFocus) handlers.onReDrillFromHistory(vm.history[0].id);
-      else handlers.onNavigate('create');
-    });
-    focus.appendChild(focusBtn);
-    stack.appendChild(focus);
-
-    // 6. Quick Actions Row
+    // 4. Quick Actions Row
     var quickGrid = el('div', 'quick-grid-3');
 
     var qCreate = el('button', 'quick-card quick-card--primary');
@@ -1314,33 +1511,33 @@
     qCreate.addEventListener('click', function () { handlers.onNavigate('create'); });
     quickGrid.appendChild(qCreate);
 
-    var qPlan = el('button', 'quick-card');
-    qPlan.type = 'button';
-    var qPlanTile = el('span', 'badge-tile badge-tile--blue');
-    qPlanTile.appendChild(svgIcon(ICONS.calendar, 18));
-    qPlan.appendChild(qPlanTile);
-    var qPlanText = el('span');
-    qPlanText.appendChild(el('span', 'quick-card-title', t('home.quickPlanTitle')));
-    qPlanText.appendChild(el('span', 'quick-card-sub', t('home.quickPlanSub')));
-    qPlan.appendChild(qPlanText);
-    qPlan.addEventListener('click', function () { handlers.onOpenPlanExam(qPlan); });
-    quickGrid.appendChild(qPlan);
+    var qFlash = el('button', 'quick-card');
+    qFlash.type = 'button';
+    var qFlashTile = el('span', 'badge-tile badge-tile--purple');
+    qFlashTile.appendChild(svgIcon(ICONS.layers, 18));
+    qFlash.appendChild(qFlashTile);
+    var qFlashText = el('span');
+    qFlashText.appendChild(el('span', 'quick-card-title', t('home.quickFlashcardsTitle')));
+    qFlashText.appendChild(el('span', 'quick-card-sub', t('home.quickFlashcardsSub')));
+    qFlash.appendChild(qFlashText);
+    qFlash.addEventListener('click', function () { handlers.onOpenFlashcards(null); });
+    quickGrid.appendChild(qFlash);
 
-    var qHist = el('button', 'quick-card');
-    qHist.type = 'button';
-    var qHistTile = el('span', 'badge-tile badge-tile--green');
-    qHistTile.appendChild(svgIcon(ICONS.clock, 18));
-    qHist.appendChild(qHistTile);
-    var qHistText = el('span');
-    qHistText.appendChild(el('span', 'quick-card-title', t('home.quickHistTitle')));
-    qHistText.appendChild(el('span', 'quick-card-sub', t('home.quickHistSub')));
-    qHist.appendChild(qHistText);
-    qHist.addEventListener('click', function () { handlers.onNavigate('history'); });
-    quickGrid.appendChild(qHist);
+    var qStats = el('button', 'quick-card');
+    qStats.type = 'button';
+    var qStatsTile = el('span', 'badge-tile badge-tile--green');
+    qStatsTile.appendChild(svgIcon(ICONS.chart, 18));
+    qStats.appendChild(qStatsTile);
+    var qStatsText = el('span');
+    qStatsText.appendChild(el('span', 'quick-card-title', t('home.quickStatsTitle')));
+    qStatsText.appendChild(el('span', 'quick-card-sub', t('home.quickStatsSub')));
+    qStats.appendChild(qStatsText);
+    qStats.addEventListener('click', function () { handlers.onNavigate('stats'); });
+    quickGrid.appendChild(qStats);
 
     stack.appendChild(quickGrid);
 
-    // 7. Recent Activity Section
+    // 5. Recent Activity Section (capped at 3 on Home for clean 1366x768 fit)
     var actHead = el('div', 'section-header-row');
     var actTitle = el('h2', 'section-heading-group');
     actTitle.appendChild(svgIcon(ICONS.trend, 18));
@@ -1362,7 +1559,7 @@
       empty.appendChild(el('p', 'banner-sub', t('home.emptySub')));
       actList.appendChild(empty);
     } else {
-      vm.history.slice(0, 4).forEach(function (entry) {
+      vm.history.slice(0, 3).forEach(function (entry) {
         actList.appendChild(buildActivityCard(entry, handlers, false));
       });
     }
@@ -1418,7 +1615,7 @@
     header.appendChild(hText);
     frag.appendChild(header);
 
-    var centerWrap = el('div', 'create-center-wrap');
+    var wideWrap = el('div', 'create-wide-wrap');
 
     if (state.savedSession && state.savedSession.view === 'study') {
       var resume = el('div', 'resume-banner');
@@ -1441,7 +1638,7 @@
       dBtn.addEventListener('click', handlers.onDiscardSession);
       rActions.appendChild(dBtn);
       resume.appendChild(rActions);
-      centerWrap.appendChild(resume);
+      wideWrap.appendChild(resume);
     }
 
     if (state.authBanner && state.authBanner.type === 'busy') {
@@ -1450,12 +1647,12 @@
       cAuthLeft.appendChild(el('span', 'busy-dot'));
       cAuthLeft.appendChild(el('span', '', state.authBanner.message));
       cAuthBusy.appendChild(cAuthLeft);
-      centerWrap.appendChild(cAuthBusy);
+      wideWrap.appendChild(cAuthBusy);
     } else if (state.authBanner && state.authBanner.type === 'success') {
       var cAuthOk = el('div', 'ai-connected-banner');
       cAuthOk.appendChild(svgIcon(ICONS.check, 16));
       cAuthOk.appendChild(el('span', '', state.authBanner.message));
-      centerWrap.appendChild(cAuthOk);
+      wideWrap.appendChild(cAuthOk);
     } else if (!state.aiConnected) {
       var alertStrip = el('div', 'create-alert-strip');
       var aLeft = el('div', 'create-alert-left');
@@ -1465,20 +1662,234 @@
       aLeft.appendChild(el('span', '', t('create.connectStrip')));
       alertStrip.appendChild(aLeft);
 
+      var aRight = el('div', 'banner-actions-row');
+      var demoStripBtn = el('button', 'btn-secondary btn-compact', t('create.demoBtn'));
+      demoStripBtn.type = 'button';
+      demoStripBtn.addEventListener('click', handlers.onLaunchDemo);
+      aRight.appendChild(demoStripBtn);
+
       var connBtn = el('button', 'btn-primary btn-compact', t('home.connectBtn'));
       connBtn.type = 'button';
       connBtn.addEventListener('click', function () { handlers.onOpenConnectAI(connBtn); });
-      alertStrip.appendChild(connBtn);
-      centerWrap.appendChild(alertStrip);
+      aRight.appendChild(connBtn);
+      alertStrip.appendChild(aRight);
+      wideWrap.appendChild(alertStrip);
     }
 
-    var card = el('section', 'create-form-card');
+    // Saved Study Sets Library Bar
+    var setsBar = el('section', 'study-sets-bar');
+    var setsLeft = el('div', 'study-sets-chips');
+    setsLeft.appendChild(el('span', 'kpi-label', t('create.setsTitle')));
+    var studySets = Array.isArray(state.studySets) ? state.studySets : [];
+    if (studySets.length === 0) {
+      setsLeft.appendChild(el('span', 'field-hint', t('create.setsEmpty')));
+    } else {
+      studySets.forEach(function (setItem) {
+        var wrap = el('span', 'set-chip-wrap');
+        wrap.setAttribute('data-active', state.activeSetId === setItem.id ? 'true' : 'false');
+        var chip = el('button', 'set-chip', setItem.title);
+        chip.type = 'button';
+        chip.addEventListener('click', function () { handlers.onSelectStudySet(setItem.id); });
+        wrap.appendChild(chip);
+
+        var del = el('button', 'set-chip-del', '×');
+        del.type = 'button';
+        del.setAttribute('aria-label', t('create.deleteSetAria', { title: setItem.title }));
+        del.addEventListener('click', function (e) {
+          e.stopPropagation();
+          handlers.onDeleteStudySet(setItem.id);
+        });
+        wrap.appendChild(del);
+        setsLeft.appendChild(wrap);
+      });
+    }
+    setsBar.appendChild(setsLeft);
+
+    var saveSetBtn = el('button', 'btn-secondary btn-compact', t('create.saveSetBtn'));
+    saveSetBtn.type = 'button';
+    saveSetBtn.addEventListener('click', function () {
+      var defaultTitle = state.config.subject || (state.notes ? state.notes.trim().split(/\n/)[0].slice(0, 48) : '');
+      var chosen = window.prompt(t('create.setTitlePrompt'), defaultTitle);
+      if (chosen !== null && chosen.trim()) {
+        handlers.onSaveStudySet(chosen.trim());
+      }
+    });
+    setsBar.appendChild(saveSetBtn);
+    wideWrap.appendChild(setsBar);
+
+    // Side-by-Side Workspace: Notes First (Left) + Test & Mode Controls (Right)
+    var grid = el('div', 'create-workspace-grid');
+
+    // LEFT COLUMN: Notes, Dropzone, File/Photo Ingestion
+    var notesCard = el('section', 'create-panel-card');
     var cardHead = el('h2', 'create-card-heading');
     var cardHeadIcon = el('span', 'create-card-heading-icon');
     cardHeadIcon.appendChild(svgIcon(ICONS.doc, 20));
     cardHead.appendChild(cardHeadIcon);
-    cardHead.appendChild(el('span', '', t('create.cardTitle')));
-    card.appendChild(cardHead);
+    cardHead.appendChild(el('span', '', t('create.materialLabel')));
+    notesCard.appendChild(cardHead);
+
+    var uploadRow = el('div', 'create-upload-row');
+    var fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.multiple = true;
+    fileInput.accept = '.txt,.md,.csv,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg,image/webp';
+    fileInput.className = 'visually-hidden';
+    fileInput.id = 'create-file-input';
+    uploadRow.appendChild(fileInput);
+
+    var photoInput = document.createElement('input');
+    photoInput.type = 'file';
+    photoInput.multiple = true;
+    photoInput.accept = 'image/png,image/jpeg,image/webp';
+    photoInput.className = 'visually-hidden';
+    photoInput.id = 'create-photo-input';
+    uploadRow.appendChild(photoInput);
+
+    var addMatBtn = el('button', 'create-add-btn');
+    addMatBtn.type = 'button';
+    addMatBtn.appendChild(svgIcon(ICONS.plus, 14));
+    addMatBtn.appendChild(el('span', '', t('create.addMaterialBtn')));
+    addMatBtn.addEventListener('click', function () { fileInput.click(); });
+    uploadRow.appendChild(addMatBtn);
+
+    var addPhotoBtn = el('button', 'create-add-btn');
+    addPhotoBtn.type = 'button';
+    addPhotoBtn.appendChild(svgIcon(ICONS.camera, 14));
+    addPhotoBtn.appendChild(el('span', '', t('create.addPhotoBtn')));
+    addPhotoBtn.addEventListener('click', function () { photoInput.click(); });
+    uploadRow.appendChild(addPhotoBtn);
+
+    var sampleBtn = el('button', 'btn-ghost', t('create.sampleBtn'));
+    sampleBtn.type = 'button';
+    sampleBtn.addEventListener('click', handlers.onLoadSample);
+    uploadRow.appendChild(sampleBtn);
+
+    if ((state.notes && state.notes.trim().length > 0) || (state.attachedImages && state.attachedImages.length > 0)) {
+      var clearBtn = el('button', 'btn-ghost', t('create.clearBtn'));
+      clearBtn.type = 'button';
+      clearBtn.addEventListener('click', handlers.onClearNotes);
+      uploadRow.appendChild(clearBtn);
+    }
+    notesCard.appendChild(uploadRow);
+
+    if (Array.isArray(state.attachedImages) && state.attachedImages.length > 0) {
+      var photoStrip = el('div', 'photo-strip');
+      state.attachedImages.forEach(function (img) {
+        var thumb = el('div', 'photo-thumb');
+        var imgEl = document.createElement('img');
+        imgEl.src = img.dataUrl;
+        imgEl.alt = img.name;
+        thumb.appendChild(imgEl);
+        var rm = el('button', 'photo-remove-btn', '×');
+        rm.type = 'button';
+        rm.setAttribute('aria-label', t('create.removePhotoAria', { name: img.name }));
+        rm.addEventListener('click', function () { handlers.onRemoveImage(img.id); });
+        thumb.appendChild(rm);
+        photoStrip.appendChild(thumb);
+      });
+      notesCard.appendChild(photoStrip);
+    }
+
+    var dropzone = el('div', 'notes-dropzone');
+    var ta = document.createElement('textarea');
+    ta.id = 'notes-textarea';
+    ta.className = 'create-notes-textarea';
+    ta.placeholder = t('create.notesPlaceholder');
+    ta.value = state.notes;
+    dropzone.appendChild(ta);
+    dropzone.appendChild(el('p', 'dropzone-hint', t('create.dropHint')));
+    notesCard.appendChild(dropzone);
+
+    var metaRow = el('div', 'notes-meta-row');
+    var countText = el('span');
+    var hintText = el('span', 'length-warning');
+    function updateMeta(val) {
+      var trimmedLen = val.trim().length;
+      var words = app.Ingest && typeof app.Ingest.countWordsFast === 'function'
+        ? app.Ingest.countWordsFast(val)
+        : (trimmedLen ? val.trim().split(/\s+/).length : 0);
+      var wordLabel = words === 1 ? t('create.wordSingle') : t('create.wordPlural', { count: words });
+      countText.textContent = wordLabel + ' · ' + t('create.charPlural', { count: val.length });
+      if (trimmedLen > 0 && trimmedLen < 80 && (!state.attachedImages || state.attachedImages.length === 0)) {
+        hintText.textContent = t('create.hintShort');
+      } else if (val.length > 14000) {
+        hintText.textContent = t('create.hintLong');
+      } else {
+        hintText.textContent = '';
+      }
+    }
+    updateMeta(state.notes);
+    ta.addEventListener('input', function () {
+      updateMeta(ta.value);
+      handlers.onNotesInput(ta.value);
+    });
+
+    fileInput.addEventListener('change', function () {
+      if (fileInput.files && fileInput.files.length > 0) {
+        handlers.onIngestFiles(fileInput.files);
+      }
+      fileInput.value = '';
+    });
+    photoInput.addEventListener('change', function () {
+      if (photoInput.files && photoInput.files.length > 0) {
+        handlers.onIngestFiles(photoInput.files);
+      }
+      photoInput.value = '';
+    });
+
+    dropzone.addEventListener('dragover', function (e) {
+      e.preventDefault();
+      dropzone.classList.add('notes-dropzone--over');
+    });
+    dropzone.addEventListener('dragleave', function () {
+      dropzone.classList.remove('notes-dropzone--over');
+    });
+    dropzone.addEventListener('drop', function (e) {
+      e.preventDefault();
+      dropzone.classList.remove('notes-dropzone--over');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        handlers.onIngestFiles(e.dataTransfer.files);
+      }
+    });
+
+    metaRow.appendChild(countText);
+    metaRow.appendChild(hintText);
+    notesCard.appendChild(metaRow);
+    grid.appendChild(notesCard);
+
+    // RIGHT COLUMN: Configuration & Multi-Mode Study Actions
+    var cfgCard = el('section', 'create-panel-card');
+    var cfgHead = el('h2', 'create-card-heading');
+    cfgHead.appendChild(el('span', '', t('create.cardTitle')));
+    cfgCard.appendChild(cfgHead);
+
+    // Tutor vs Exam Mode toggle
+    var modeGroup = el('div', 'field-group');
+    modeGroup.appendChild(el('span', 'field-label', t('create.studyModeLabel')));
+    var modeSeg = el('div', 'mode-segmented');
+    var modeHint = el('p', 'field-hint', state.config.studyMode === 'exam' ? t('create.modeExamHint') : t('create.modeTutorHint'));
+    [
+      { value: 'tutor', label: t('create.modeTutor') },
+      { value: 'exam', label: t('create.modeExam') }
+    ].forEach(function (mItem) {
+      var mOpt = el('label', 'theme-seg-option');
+      var mInp = document.createElement('input');
+      mInp.type = 'radio';
+      mInp.name = 'studyMode';
+      mInp.value = mItem.value;
+      mInp.checked = (state.config.studyMode || 'tutor') === mItem.value;
+      mInp.addEventListener('change', function () {
+        handlers.onConfigChange({ studyMode: mItem.value });
+        modeHint.textContent = mItem.value === 'exam' ? t('create.modeExamHint') : t('create.modeTutorHint');
+      });
+      mOpt.appendChild(mInp);
+      mOpt.appendChild(el('span', 'theme-seg-label', mItem.label));
+      modeSeg.appendChild(mOpt);
+    });
+    modeGroup.appendChild(modeSeg);
+    modeGroup.appendChild(modeHint);
+    cfgCard.appendChild(modeGroup);
 
     var subjGroup = el('div', 'field-group');
     var subjLabel = el('label', 'field-label', t('create.subjectLabel'));
@@ -1495,10 +1906,56 @@
       handlers.onConfigChange({ subject: subjInput.value });
     });
     subjGroup.appendChild(subjInput);
-    card.appendChild(subjGroup);
+    cfgCard.appendChild(subjGroup);
 
     var row1 = el('div', 'form-grid-2');
+    var diffGroup = el('div', 'field-group');
+    var diffLabel = el('label', 'field-label', t('create.difficultyLabel'));
+    diffLabel.setAttribute('for', 'create-diff-select');
+    diffGroup.appendChild(diffLabel);
+    var diffSelect = document.createElement('select');
+    diffSelect.id = 'create-diff-select';
+    diffSelect.className = 'create-select';
+    [
+      { value: 'balanced', label: t('create.diffBalanced') },
+      { value: 'E', label: t('create.diffE') },
+      { value: 'C', label: t('create.diffC') },
+      { value: 'A', label: t('create.diffA') }
+    ].forEach(function (d) {
+      var opt = document.createElement('option');
+      opt.value = d.value;
+      opt.textContent = d.label;
+      if ((state.config.difficultyLevel || 'balanced') === d.value) opt.selected = true;
+      diffSelect.appendChild(opt);
+    });
+    diffSelect.addEventListener('change', function () {
+      handlers.onConfigChange({ difficultyLevel: diffSelect.value });
+    });
+    diffGroup.appendChild(diffSelect);
+    row1.appendChild(diffGroup);
 
+    var countGroup = el('div', 'field-group');
+    var countLabel = el('label', 'field-label', t('create.countLabel'));
+    countLabel.setAttribute('for', 'create-count-select');
+    countGroup.appendChild(countLabel);
+    var countSelect = document.createElement('select');
+    countSelect.id = 'create-count-select';
+    countSelect.className = 'create-select';
+    [5, 8, 10, 12, 15].forEach(function (cnt) {
+      var opt = document.createElement('option');
+      opt.value = String(cnt);
+      opt.textContent = t('create.countOption', { count: cnt });
+      if (state.config.questionCount === cnt) opt.selected = true;
+      countSelect.appendChild(opt);
+    });
+    countSelect.addEventListener('change', function () {
+      handlers.onConfigChange({ questionCount: Number(countSelect.value) });
+    });
+    countGroup.appendChild(countSelect);
+    row1.appendChild(countGroup);
+    cfgCard.appendChild(row1);
+
+    var row2 = el('div', 'form-grid-2');
     var levelGroup = el('div', 'field-group');
     var levelLabel = el('label', 'field-label', t('create.levelLabel'));
     levelLabel.setAttribute('for', 'create-level-select');
@@ -1519,7 +1976,7 @@
       levelSelect.appendChild(opt);
     });
     levelGroup.appendChild(levelSelect);
-    row1.appendChild(levelGroup);
+    row2.appendChild(levelGroup);
 
     var gradeGroup = el('div', 'field-group');
     var gradeLabel = el('label', 'field-label', t('create.gradeLabel'));
@@ -1530,7 +1987,7 @@
     gradeSelect.className = 'create-select';
     populateGradeSelect(gradeSelect, state.config.schoolLevel || '', state.config.gradeLevel || '');
     gradeGroup.appendChild(gradeSelect);
-    row1.appendChild(gradeGroup);
+    row2.appendChild(gradeGroup);
 
     levelSelect.addEventListener('change', function () {
       var lvl = levelSelect.value;
@@ -1540,10 +1997,7 @@
     gradeSelect.addEventListener('change', function () {
       handlers.onConfigChange({ gradeLevel: gradeSelect.value });
     });
-
-    card.appendChild(row1);
-
-    var row2 = el('div', 'form-grid-2');
+    cfgCard.appendChild(row2);
 
     var timerGroup = el('div', 'field-group');
     var timerLabel = el('label', 'field-label', t('create.timerLabel'));
@@ -1562,114 +2016,12 @@
       handlers.onConfigChange({ timerMinutes: Number.isFinite(val) && val > 0 ? Math.min(240, val) : null });
     });
     timerGroup.appendChild(timerInput);
-    row2.appendChild(timerGroup);
+    cfgCard.appendChild(timerGroup);
 
-    var countGroup = el('div', 'field-group');
-    var countLabel = el('label', 'field-label', t('create.countLabel'));
-    countLabel.setAttribute('for', 'create-count-select');
-    countGroup.appendChild(countLabel);
-    var countSelect = document.createElement('select');
-    countSelect.id = 'create-count-select';
-    countSelect.className = 'create-select';
-    [5, 8, 10, 12, 15].forEach(function (cnt) {
-      var opt = document.createElement('option');
-      opt.value = String(cnt);
-      opt.textContent = t('create.countOption', { count: cnt });
-      if (state.config.questionCount === cnt) opt.selected = true;
-      countSelect.appendChild(opt);
-    });
-    countSelect.addEventListener('change', function () {
-      handlers.onConfigChange({ questionCount: Number(countSelect.value) });
-    });
-    countGroup.appendChild(countSelect);
-    row2.appendChild(countGroup);
-
-    card.appendChild(row2);
-
-    var matGroup = el('div', 'field-group');
-    matGroup.appendChild(el('span', 'field-label', t('create.materialLabel')));
-
-    var uploadRow = el('div', 'create-upload-row');
-    var fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = '.txt,.md,.csv,text/plain,text/markdown';
-    fileInput.className = 'visually-hidden';
-    fileInput.id = 'create-file-input';
-    uploadRow.appendChild(fileInput);
-
-    var addMatBtn = el('button', 'create-add-btn');
-    addMatBtn.type = 'button';
-    addMatBtn.appendChild(svgIcon(ICONS.plus, 14));
-    addMatBtn.appendChild(el('span', '', t('create.addMaterialBtn')));
-    addMatBtn.addEventListener('click', function () { fileInput.click(); });
-    uploadRow.appendChild(addMatBtn);
-
-    var sampleBtn = el('button', 'btn-ghost', t('create.sampleBtn'));
-    sampleBtn.type = 'button';
-    sampleBtn.addEventListener('click', handlers.onLoadSample);
-    uploadRow.appendChild(sampleBtn);
-
-    if (state.notes && state.notes.trim().length > 0) {
-      var clearBtn = el('button', 'btn-ghost', t('create.clearBtn'));
-      clearBtn.type = 'button';
-      clearBtn.addEventListener('click', handlers.onClearNotes);
-      uploadRow.appendChild(clearBtn);
-    }
-    matGroup.appendChild(uploadRow);
-
-    var ta = document.createElement('textarea');
-    ta.id = 'notes-textarea';
-    ta.className = 'create-notes-textarea';
-    ta.placeholder = t('create.notesPlaceholder');
-    ta.value = state.notes;
-    matGroup.appendChild(ta);
-
-    var metaRow = el('div', 'notes-meta-row');
-    var countText = el('span');
-    var hintText = el('span', 'length-warning');
-    function updateMeta(val) {
-      var trimmed = val.trim();
-      var words = trimmed ? trimmed.split(/\s+/).length : 0;
-      var wordLabel = words === 1 ? t('create.wordSingle') : t('create.wordPlural', { count: words });
-      countText.textContent = wordLabel + ' · ' + t('create.charPlural', { count: val.length });
-      if (trimmed.length > 0 && trimmed.length < 80) {
-        hintText.textContent = t('create.hintShort');
-      } else if (val.length > 14000) {
-        hintText.textContent = t('create.hintLong');
-      } else {
-        hintText.textContent = '';
-      }
-    }
-    updateMeta(state.notes);
-    ta.addEventListener('input', function () {
-      updateMeta(ta.value);
-      handlers.onNotesInput(ta.value);
-    });
-    fileInput.addEventListener('change', function () {
-      var file = fileInput.files && fileInput.files[0];
-      if (!file) return;
-      var reader = new FileReader();
-      reader.onload = function () {
-        var text = typeof reader.result === 'string' ? reader.result : '';
-        if (!text.trim()) return;
-        var next = ta.value.trim() ? ta.value.trim() + '\n\n' + text.trim() : text.trim();
-        ta.value = next;
-        updateMeta(next);
-        handlers.onNotesInput(next);
-        announce(t('create.loadedFile', { name: file.name }), false);
-      };
-      reader.readAsText(file);
-      fileInput.value = '';
-    });
-    metaRow.appendChild(countText);
-    metaRow.appendChild(hintText);
-    matGroup.appendChild(metaRow);
-    card.appendChild(matGroup);
-
-    var submitRow = el('div', 'create-submit-row');
     var formatPills = el('div', 'create-format-pills');
     [
       { value: 'mixed', label: t('create.mixMixed') },
+      { value: 'varied', label: t('create.mixVaried') },
       { value: 'multiple_choice', label: t('create.mixMc') },
       { value: 'short_answer', label: t('create.mixShort') }
     ].forEach(function (item) {
@@ -1684,15 +2036,30 @@
       opt.appendChild(el('span', 'pill-label', item.label));
       formatPills.appendChild(opt);
     });
-    submitRow.appendChild(formatPills);
+    cfgCard.appendChild(formatPills);
 
+    var modeActions = el('div', 'create-mode-actions');
     var createBtn = el('button', 'btn-primary', state.busyMessage ? t('create.creatingBtn') : t('create.submitBtn'));
     createBtn.type = 'button';
     createBtn.disabled = Boolean(state.busyMessage);
     if (!state.busyMessage) createBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
     createBtn.addEventListener('click', handlers.onCreateTest);
-    submitRow.appendChild(createBtn);
-    card.appendChild(submitRow);
+    modeActions.appendChild(createBtn);
+
+    var secondaryModes = el('div', 'create-secondary-modes');
+    var fcModeBtn = el('button', 'btn-secondary btn-compact', t('create.flashcardsBtn'));
+    fcModeBtn.type = 'button';
+    fcModeBtn.disabled = Boolean(state.busyMessage);
+    fcModeBtn.addEventListener('click', handlers.onGenerateFlashcards);
+    secondaryModes.appendChild(fcModeBtn);
+
+    var cramModeBtn = el('button', 'btn-secondary btn-compact', t('create.cramSheetBtn'));
+    cramModeBtn.type = 'button';
+    cramModeBtn.disabled = Boolean(state.busyMessage);
+    cramModeBtn.addEventListener('click', handlers.onGenerateCramSheet);
+    secondaryModes.appendChild(cramModeBtn);
+    modeActions.appendChild(secondaryModes);
+    cfgCard.appendChild(modeActions);
 
     if (state.busyMessage) {
       var busy = el('div', 'inline-banner inline-banner--busy');
@@ -1704,7 +2071,7 @@
       cancelReqBtn.type = 'button';
       cancelReqBtn.addEventListener('click', handlers.onCancelBusy);
       busy.appendChild(cancelReqBtn);
-      card.appendChild(busy);
+      cfgCard.appendChild(busy);
     } else if (state.errorBanner) {
       var errBanner = el('div', 'inline-banner inline-banner--error');
       errBanner.setAttribute('role', 'alert');
@@ -1723,13 +2090,51 @@
         errActions.appendChild(settingsBtn);
       }
       errBanner.appendChild(errActions);
-      card.appendChild(errBanner);
+      cfgCard.appendChild(errBanner);
     }
 
-    centerWrap.appendChild(card);
-    frag.appendChild(centerWrap);
+    grid.appendChild(cfgCard);
+    wideWrap.appendChild(grid);
+    frag.appendChild(wideWrap);
     els.viewRoot.replaceChildren(frag);
-    applyViewTransition('create', '.create-form-card');
+    applyViewTransition('create', '.create-panel-card');
+  }
+
+  function isQuestionAnswered(item, answers, grades) {
+    if (grades && grades[item.id]) return true;
+    var a = answers && answers[item.id];
+    if (!a) return false;
+    if (item.type === 'multiple_choice') return typeof a.selectedIndex === 'number';
+    if (item.type === 'true_false') return typeof a.selectedBool === 'boolean';
+    return Boolean(a.text && a.text.trim());
+  }
+
+  function updateStudyProgressInPlace(state) {
+    if (!state || !state.exam) return;
+    var isExamMode = state.config && state.config.studyMode === 'exam';
+    var effectiveGrades = isExamMode ? null : state.grades;
+    var total = state.exam.questions.length;
+    var answeredCount = state.exam.questions.filter(function (item) {
+      return isQuestionAnswered(item, state.answers, effectiveGrades);
+    }).length;
+    var counterEl = document.getElementById('study-answered-count');
+    if (counterEl) {
+      counterEl.textContent = t('study.aProgress', { answered: answeredCount, total: total });
+    }
+    var dots = document.querySelectorAll('.question-nav-strip .q-dot');
+    for (var i = 0; i < state.exam.questions.length; i++) {
+      var dot = dots[i];
+      if (!dot) continue;
+      var item = state.exam.questions[i];
+      var itemGrade = effectiveGrades ? effectiveGrades[item.id] : null;
+      if (itemGrade) {
+        dot.setAttribute('data-state', itemGrade.verdict);
+      } else if (isQuestionAnswered(item, state.answers, effectiveGrades)) {
+        dot.setAttribute('data-state', 'answered');
+      } else {
+        dot.removeAttribute('data-state');
+      }
+    }
   }
 
   function renderStudyView(state, handlers) {
@@ -1737,12 +2142,10 @@
     var total = exam.questions.length;
     var q = exam.questions[state.currentIndex];
     var ans = state.answers[q.id] || {};
-    var grade = state.grades[q.id];
+    var isExamMode = state.config && state.config.studyMode === 'exam';
+    var grade = isExamMode ? null : state.grades[q.id];
     var answeredCount = exam.questions.filter(function (item) {
-      var a = state.answers[item.id];
-      if (state.grades[item.id]) return true;
-      if (!a) return false;
-      return item.type === 'multiple_choice' ? typeof a.selectedIndex === 'number' : Boolean(a.text && a.text.trim());
+      return isQuestionAnswered(item, state.answers, isExamMode ? null : state.grades);
     }).length;
 
     setDocumentTitle(t('title.study', { current: state.currentIndex + 1, total: total }));
@@ -1753,6 +2156,12 @@
     var titleWrap = el('div', 'study-title-wrap');
     if (state.isReDrill) {
       titleWrap.appendChild(el('span', 'mode-badge', t('study.reDrillBadge')));
+    }
+    if (isExamMode) {
+      titleWrap.appendChild(el('span', 'mode-badge', t('study.examModeBadge')));
+    }
+    if (state.isDemo) {
+      titleWrap.appendChild(el('span', 'mode-badge', t('study.demoBadge')));
     }
     titleWrap.appendChild(el('h1', 'view-heading', exam.examTitle));
     top.appendChild(titleWrap);
@@ -1766,6 +2175,30 @@
       topActions.appendChild(timerPill);
     }
 
+    if (app.Ingest && app.Ingest.isSpeechSupported()) {
+      var listenBtn = el('button', 'btn-secondary btn-compact');
+      listenBtn.type = 'button';
+      listenBtn.id = 'study-listen-btn';
+      listenBtn.appendChild(svgIcon(ICONS.volume, 15));
+      listenBtn.appendChild(el('span', '', state.isSpeaking ? t('study.stopListenBtn') : t('study.listenBtn')));
+      listenBtn.addEventListener('click', function () {
+        var spoken = q.prompt + (q.type === 'multiple_choice' && q.options ? '. ' + q.options.map(function (o, idx) { return LETTERS[idx] + ': ' + o; }).join('. ') : '');
+        handlers.onToggleSpeak(spoken, exam.detectedLanguage);
+      });
+      topActions.appendChild(listenBtn);
+    }
+
+    if (state.notes && state.notes.trim()) {
+      var refBtn = el('button', 'btn-secondary btn-compact', state.notesDrawerOpen ? t('study.hideNotesBtn') : t('study.viewNotesBtn'));
+      refBtn.type = 'button';
+      refBtn.setAttribute('aria-expanded', state.notesDrawerOpen ? 'true' : 'false');
+      refBtn.addEventListener('click', function () {
+        if (handlers.onToggleNotesDrawer) handlers.onToggleNotesDrawer();
+        else if (handlers.onOpenNotesRef) handlers.onOpenNotesRef(refBtn);
+      });
+      topActions.appendChild(refBtn);
+    }
+
     var backBtn = el('button', 'btn-secondary btn-compact', t('study.saveExit'));
     backBtn.type = 'button';
     backBtn.addEventListener('click', handlers.onBackToNotes);
@@ -1776,7 +2209,9 @@
     var progBlock = el('div', 'progress-block');
     var progMeta = el('div', 'progress-meta');
     progMeta.appendChild(el('span', '', t('study.qProgress', { current: state.currentIndex + 1, total: total })));
-    progMeta.appendChild(el('span', '', t('study.aProgress', { answered: answeredCount, total: total })));
+    var ansSpan = el('span', '', t('study.aProgress', { answered: answeredCount, total: total }));
+    ansSpan.id = 'study-answered-count';
+    progMeta.appendChild(ansSpan);
     progBlock.appendChild(progMeta);
 
     var progTrack = el('div', 'progress-track');
@@ -1792,10 +2227,9 @@
       var dot = el('button', 'q-dot', String(idx + 1));
       dot.type = 'button';
       if (idx === state.currentIndex) dot.setAttribute('aria-current', 'step');
-      var itemGrade = state.grades[item.id];
-      var itemAns = state.answers[item.id];
+      var itemGrade = isExamMode ? null : state.grades[item.id];
       if (itemGrade) dot.setAttribute('data-state', itemGrade.verdict);
-      else if (itemAns && (typeof itemAns.selectedIndex === 'number' || (itemAns.text && itemAns.text.trim()))) {
+      else if (isQuestionAnswered(item, state.answers, isExamMode ? null : state.grades)) {
         dot.setAttribute('data-state', 'answered');
       }
       dot.setAttribute('aria-label', t('study.qLabelAria', { num: idx + 1 }));
@@ -1805,13 +2239,33 @@
     progBlock.appendChild(navStrip);
     frag.appendChild(progBlock);
 
+    if (state.notesDrawerOpen && state.notes && state.notes.trim()) {
+      var drawer = el('section', 'study-notes-drawer');
+      drawer.setAttribute('aria-label', t('study.notesDrawerTitle'));
+      var drawerHead = el('div', 'study-notes-drawer-head');
+      drawerHead.appendChild(el('h2', 'study-notes-drawer-title', t('study.notesDrawerTitle')));
+      var drawerCloseBtn = el('button', 'btn-ghost btn-compact', t('study.hideNotesBtn'));
+      drawerCloseBtn.type = 'button';
+      drawerCloseBtn.addEventListener('click', function () {
+        if (handlers.onToggleNotesDrawer) handlers.onToggleNotesDrawer();
+      });
+      drawerHead.appendChild(drawerCloseBtn);
+      drawer.appendChild(drawerHead);
+      drawer.appendChild(formattedEl('div', 'study-notes-drawer-body', state.notes));
+      frag.appendChild(drawer);
+    }
+
     var sheet = el('section', 'workspace-sheet');
     var meta = el('div', 'question-meta-row');
     meta.appendChild(el('span', 'topic-chip', q.topicTag));
-    meta.appendChild(el('span', 'type-label', q.type === 'multiple_choice' ? t('study.typeMc') : t('study.typeShort')));
+    var typeStr = q.type === 'multiple_choice' ? t('study.typeMc')
+      : q.type === 'true_false' ? t('study.typeTrueFalse')
+      : q.type === 'fill_blank' ? t('study.typeFillBlank')
+      : t('study.typeShort');
+    meta.appendChild(el('span', 'type-label', typeStr));
     sheet.appendChild(meta);
 
-    sheet.appendChild(el('h2', 'question-prompt', q.prompt));
+    sheet.appendChild(formattedEl('h2', 'question-prompt', q.prompt));
 
     if (q.type === 'multiple_choice') {
       if (!grade) {
@@ -1823,10 +2277,15 @@
           input.className = 'mc-option-input';
           input.name = 'mc-' + q.id;
           input.checked = ans.selectedIndex === idx;
-          input.addEventListener('change', function () { handlers.onSelectMCOption(q.id, idx); });
+          input.addEventListener('change', function () {
+            handlers.onSelectMCOption(q.id, idx);
+            updateStudyProgressInPlace(state);
+          });
           label.appendChild(input);
-          label.appendChild(el('span', 'mc-letter', LETTERS[idx] + '.'));
-          label.appendChild(el('span', '', opt));
+          var mcKeycap = el('span', 'mc-keycap', LETTERS[idx]);
+          mcKeycap.setAttribute('aria-hidden', 'true');
+          label.appendChild(mcKeycap);
+          label.appendChild(formattedEl('span', '', opt));
           box.appendChild(label);
         });
         sheet.appendChild(box);
@@ -1842,7 +2301,7 @@
           var li = el('li', cls);
           var main = el('div', 'mc-review-main');
           main.appendChild(el('span', 'mc-letter', LETTERS[idx] + '.'));
-          main.appendChild(el('span', '', opt));
+          main.appendChild(formattedEl('span', '', opt));
           li.appendChild(main);
 
           if (isCorrectOpt) li.appendChild(el('span', 'mc-tag', t('study.correctOpt')));
@@ -1851,21 +2310,82 @@
         });
         sheet.appendChild(reviewList);
       }
+    } else if (q.type === 'true_false') {
+      var tfItems = [
+        { val: true, key: 'T', label: t('study.trueLabel') },
+        { val: false, key: 'F', label: t('study.falseLabel') }
+      ];
+      if (!grade) {
+        var tfBox = el('div', 'mc-options');
+        tfItems.forEach(function (tf) {
+          var tfLabel = el('label', 'mc-option-label');
+          var tfInput = document.createElement('input');
+          tfInput.type = 'radio';
+          tfInput.className = 'mc-option-input';
+          tfInput.name = 'tf-' + q.id;
+          tfInput.checked = ans.selectedBool === tf.val;
+          tfInput.addEventListener('change', function () {
+            handlers.onSelectTrueFalse(q.id, tf.val);
+            updateStudyProgressInPlace(state);
+          });
+          tfLabel.appendChild(tfInput);
+          var tfKeycap = el('span', 'mc-keycap', tf.key);
+          tfKeycap.setAttribute('aria-hidden', 'true');
+          tfLabel.appendChild(tfKeycap);
+          tfLabel.appendChild(el('span', '', tf.label));
+          tfBox.appendChild(tfLabel);
+        });
+        sheet.appendChild(tfBox);
+      } else {
+        var tfRev = el('ul', 'mc-review-list');
+        tfItems.forEach(function (tf) {
+          var isC = tf.val === q.correctBool;
+          var isS = grade.selectedBool === tf.val;
+          var tCls = 'mc-review-item' + (isC ? ' mc-review-item--correct' : isS ? ' mc-review-item--wrong-selected' : '');
+          var tLi = el('li', tCls);
+          var tMain = el('div', 'mc-review-main');
+          tMain.appendChild(el('span', 'mc-letter', tf.key + '.'));
+          tMain.appendChild(el('span', '', tf.label));
+          tLi.appendChild(tMain);
+          if (isC) tLi.appendChild(el('span', 'mc-tag', t('study.correctOpt')));
+          else if (isS) tLi.appendChild(el('span', 'mc-tag', t('study.yourChoice')));
+          tfRev.appendChild(tLi);
+        });
+        sheet.appendChild(tfRev);
+      }
     } else {
       if (!grade) {
         var sa = el('div', 'sa-block');
-        var saLabel = el('label', 'field-label', t('study.writtenLabel'));
+        var saLabel = el('label', 'field-label', q.type === 'fill_blank' ? t('study.typeFillBlank') : t('study.writtenLabel'));
         saLabel.setAttribute('for', 'sa-input-' + q.id);
         sa.appendChild(saLabel);
 
-        var ta = document.createElement('textarea');
-        ta.id = 'sa-input-' + q.id;
-        ta.className = 'text-input answer-textarea';
-        ta.placeholder = t('study.writtenPlaceholder');
-        ta.value = ans.text || '';
-        ta.disabled = Boolean(state.busyMessage);
-        ta.addEventListener('input', function () { handlers.onShortAnswerInput(q.id, ta.value); });
-        sa.appendChild(ta);
+        if (q.type === 'fill_blank') {
+          var inp = document.createElement('input');
+          inp.type = 'text';
+          inp.id = 'sa-input-' + q.id;
+          inp.className = 'text-input';
+          inp.placeholder = t('study.fillPlaceholder');
+          inp.value = ans.text || '';
+          inp.disabled = Boolean(state.busyMessage);
+          inp.addEventListener('input', function () {
+            handlers.onShortAnswerInput(q.id, inp.value);
+            updateStudyProgressInPlace(state);
+          });
+          sa.appendChild(inp);
+        } else {
+          var ta = document.createElement('textarea');
+          ta.id = 'sa-input-' + q.id;
+          ta.className = 'text-input answer-textarea';
+          ta.placeholder = t('study.writtenPlaceholder');
+          ta.value = ans.text || '';
+          ta.disabled = Boolean(state.busyMessage);
+          ta.addEventListener('input', function () {
+            handlers.onShortAnswerInput(q.id, ta.value);
+            updateStudyProgressInPlace(state);
+          });
+          sa.appendChild(ta);
+        }
         sheet.appendChild(sa);
       } else {
         var subBox = el('div', 'sa-submitted-box');
@@ -1884,9 +2404,9 @@
       fHead.appendChild(el('span', 'feedback-points', t('study.ptsLabel', { pts: app.Grader.formatPoints(grade.score) })));
       feedback.appendChild(fHead);
 
-      feedback.appendChild(el('p', 'feedback-copy', grade.feedback || q.explanation));
+      feedback.appendChild(formattedEl('p', 'feedback-copy', grade.feedback || q.explanation));
 
-      if (q.type === 'short_answer') {
+      if (q.type === 'short_answer' || q.type === 'fill_blank') {
         var hasMatched = Array.isArray(grade.matchedPoints) && grade.matchedPoints.length > 0;
         var hasMissing = Array.isArray(grade.missingPoints) && grade.missingPoints.length > 0;
         if (hasMatched || hasMissing) {
@@ -1895,7 +2415,7 @@
             var c1 = el('div');
             c1.appendChild(el('p', 'rubric-heading', t('study.included')));
             var ul1 = el('ul', 'rubric-list');
-            grade.matchedPoints.forEach(function (pt) { ul1.appendChild(el('li', '', pt)); });
+            grade.matchedPoints.forEach(function (pt) { ul1.appendChild(formattedEl('li', '', pt)); });
             c1.appendChild(ul1);
             cols.appendChild(c1);
           }
@@ -1903,7 +2423,7 @@
             var c2 = el('div');
             c2.appendChild(el('p', 'rubric-heading', t('study.missing')));
             var ul2 = el('ul', 'rubric-list');
-            grade.missingPoints.forEach(function (pt) { ul2.appendChild(el('li', '', pt)); });
+            grade.missingPoints.forEach(function (pt) { ul2.appendChild(formattedEl('li', '', pt)); });
             c2.appendChild(ul2);
             cols.appendChild(c2);
           }
@@ -1913,7 +2433,7 @@
         if (grade.verdict !== 'correct' && grade.correctedAnswer) {
           var modelP = el('p', 'feedback-copy');
           modelP.appendChild(el('strong', '', t('study.suggested')));
-          modelP.appendChild(document.createTextNode(grade.correctedAnswer));
+          modelP.appendChild(formattedEl('span', '', grade.correctedAnswer));
           feedback.appendChild(modelP);
         }
       }
@@ -1921,7 +2441,7 @@
       if (q.sourceExcerpt) {
         var quote = el('p', 'source-quote');
         quote.appendChild(el('strong', '', t('study.fromNotes')));
-        quote.appendChild(document.createTextNode('“' + q.sourceExcerpt + '”'));
+        quote.appendChild(formattedEl('span', '', '“' + q.sourceExcerpt + '”'));
         feedback.appendChild(quote);
       }
 
@@ -1929,6 +2449,8 @@
       if (state.justGradedQuestionId === q.id) {
         app.Motion.animateFeedbackPop(feedback);
       }
+    } else if (isExamMode) {
+      sheet.appendChild(el('p', 'shortcuts-hint', t('study.examWithheldHint')));
     }
 
     if (state.busyMessage) {
@@ -1963,6 +2485,8 @@
       sheet.appendChild(err);
     }
 
+    var isLast = state.currentIndex === total - 1;
+    var allAnswered = answeredCount === total;
     var footer = el('div', 'study-footer');
     var nav = el('div', 'study-nav-pair');
     if (state.currentIndex > 0) {
@@ -1972,7 +2496,8 @@
       prev.addEventListener('click', function () { handlers.onSelectQuestion(state.currentIndex - 1); });
       nav.appendChild(prev);
     }
-    if (!grade) {
+    var showCheck = !isExamMode && !grade;
+    if (showCheck) {
       var check = el('button', 'btn-primary', t('study.check'));
       check.type = 'button';
       check.disabled = Boolean(state.busyMessage);
@@ -1980,7 +2505,8 @@
       nav.appendChild(check);
     }
     if (state.currentIndex < total - 1) {
-      var next = el('button', 'btn-secondary', t('study.next'));
+      var nextCls = !showCheck ? 'btn-primary' : 'btn-secondary';
+      var next = el('button', nextCls, t('study.next'));
       next.type = 'button';
       next.disabled = Boolean(state.busyMessage);
       next.addEventListener('click', function () { handlers.onSelectQuestion(state.currentIndex + 1); });
@@ -1988,16 +2514,50 @@
     }
     footer.appendChild(nav);
 
-    var fin = el('button', 'btn-primary', t('study.finish'));
+    var allComplete = isExamMode ? answeredCount === total : Object.keys(state.grades || {}).length === total;
+    var fin = el('button', allComplete ? 'btn-primary' : 'btn-ghost', t('study.finish'));
     fin.type = 'button';
     fin.disabled = Boolean(state.busyMessage);
     fin.addEventListener('click', handlers.onFinishTest);
     footer.appendChild(fin);
     sheet.appendChild(footer);
+    sheet.appendChild(el('p', 'shortcuts-hint', t('study.shortcutsHint')));
 
     frag.appendChild(sheet);
     els.viewRoot.replaceChildren(frag);
     applyViewTransition('study');
+  }
+
+  function buildScoreRing(percentage) {
+    var wrap = el('div', 'score-ring-wrap');
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'score-ring-svg');
+    svg.setAttribute('viewBox', '0 0 80 80');
+    svg.setAttribute('aria-hidden', 'true');
+
+    var r = 33;
+    var circ = 2 * Math.PI * r;
+    var track = document.createElementNS(SVG_NS, 'circle');
+    track.setAttribute('class', 'score-ring-track');
+    track.setAttribute('cx', '40');
+    track.setAttribute('cy', '40');
+    track.setAttribute('r', String(r));
+    svg.appendChild(track);
+
+    var arcCls = 'score-ring-arc' + (percentage < 60 ? ' score-ring-arc--low' : percentage < 80 ? ' score-ring-arc--mid' : '');
+    var arc = document.createElementNS(SVG_NS, 'circle');
+    arc.setAttribute('class', arcCls);
+    arc.setAttribute('cx', '40');
+    arc.setAttribute('cy', '40');
+    arc.setAttribute('r', String(r));
+    arc.setAttribute('stroke-dasharray', circ.toFixed(2));
+    var targetOffset = circ * (1 - Math.max(0, Math.min(100, percentage)) / 100);
+    arc.setAttribute('stroke-dashoffset', targetOffset.toFixed(2));
+    svg.appendChild(arc);
+
+    wrap.appendChild(svg);
+    wrap.appendChild(el('span', 'score-ring-label', percentage + '%'));
+    return wrap;
   }
 
   function renderResultsView(state, summary, handlers) {
@@ -2025,14 +2585,19 @@
 
     var hero = el('div', 'score-hero');
     var heroLeft = el('div', 'activity-card-left');
-    var gradeTone = summary.percentage >= 80 ? 'grade-badge--strong' : summary.percentage >= 60 ? 'grade-badge--mid' : 'grade-badge--low';
-    heroLeft.appendChild(el('span', 'grade-badge ' + gradeTone, summary.letterGrade));
+    heroLeft.appendChild(buildScoreRing(summary.percentage));
     var scoreWrap = el('div');
-    scoreWrap.appendChild(el('p', 'score-main', summary.percentage + '%'));
-    scoreWrap.appendChild(el('p', 'view-subline', t('results.points', {
+    var gradeTone = summary.percentage >= 80 ? 'grade-badge--strong' : summary.percentage >= 60 ? 'grade-badge--mid' : 'grade-badge--low';
+    var badgeLine = el('div', 'activity-card-left');
+    badgeLine.appendChild(el('span', 'grade-badge ' + gradeTone, summary.letterGrade));
+    var ptsCol = el('div');
+    ptsCol.appendChild(el('p', 'score-main', t('results.points', {
       pts: app.Grader.formatPoints(summary.totalPoints),
       max: app.Grader.formatPoints(summary.maxPoints)
     })));
+    ptsCol.appendChild(el('p', 'view-subline', summary.percentage + '%'));
+    badgeLine.appendChild(ptsCol);
+    scoreWrap.appendChild(badgeLine);
     heroLeft.appendChild(scoreWrap);
     hero.appendChild(heroLeft);
 
@@ -2090,6 +2655,16 @@
     newBtn.addEventListener('click', function () { handlers.onNavigate('create'); });
     actions.appendChild(newBtn);
 
+    var printBtn = el('button', 'btn-secondary');
+    printBtn.type = 'button';
+    printBtn.appendChild(svgIcon(ICONS.printer, 15));
+    printBtn.appendChild(el('span', '', t('results.printBtn')));
+    printBtn.addEventListener('click', function () {
+      if (detailsEl) detailsEl.open = true;
+      window.print();
+    });
+    actions.appendChild(printBtn);
+
     var histBtn = el('button', 'btn-secondary', t('results.viewHistory'));
     histBtn.type = 'button';
     histBtn.addEventListener('click', function () { handlers.onNavigate('history'); });
@@ -2103,51 +2678,121 @@
       sheet.appendChild(err);
     }
 
-    var details = el('details', 'review-details');
-    details.appendChild(el('summary', 'review-summary-toggle', t('results.reviewAll', { count: state.exam.questions.length })));
-    var items = el('div', 'review-items');
-    state.exam.questions.forEach(function (q, idx) {
+    var detailsEl = el('details', 'review-details');
+    detailsEl.open = true;
+    detailsEl.appendChild(el('summary', 'review-summary-toggle', t('results.reviewAll', { count: state.exam.questions.length })));
+    detailsEl.appendChild(el('h2', 'section-title print-only', t('results.printAnswerKey')));
+
+    var allCount = state.exam.questions.length;
+    var weakCount = 0;
+    var correctCount = 0;
+    state.exam.questions.forEach(function (q) {
       var g = state.grades[q.id];
-      var card = el('div', 'review-card');
-      var head = el('div', 'review-card-head');
-      head.appendChild(el('strong', '', 'Q' + (idx + 1) + ' · ' + q.topicTag));
-      var verdictText = g
-        ? (g.verdict === 'correct' ? t('study.verdictCorrect')
-          : g.verdict === 'partial' ? t('results.partialScore', { score: app.Grader.formatPoints(g.score) })
-          : t('study.verdictIncorrect'))
-        : t('results.notAnswered');
-      head.appendChild(el('span', '', verdictText));
-      card.appendChild(head);
-      card.appendChild(el('p', 'activity-title', q.prompt));
-
-      if (q.type === 'multiple_choice') {
-        var selText = g && typeof g.selectedIndex === 'number' && q.options[g.selectedIndex]
-          ? LETTERS[g.selectedIndex] + '. ' + q.options[g.selectedIndex]
-          : t('results.noneSelected');
-        var ansLine = el('p', 'feedback-copy');
-        ansLine.appendChild(el('strong', '', t('study.yourChoice') + ': '));
-        ansLine.appendChild(document.createTextNode(selText + ' · '));
-        ansLine.appendChild(el('strong', '', t('results.correctPrefix')));
-        ansLine.appendChild(document.createTextNode(LETTERS[q.correctIndex] + '. ' + q.options[q.correctIndex]));
-        card.appendChild(ansLine);
-      } else {
-        var saLine = el('p', 'feedback-copy');
-        saLine.appendChild(el('strong', '', t('study.yourAnswer')));
-        saLine.appendChild(document.createTextNode((g && g.studentAnswer) ? g.studentAnswer : t('study.noAnswer')));
-        card.appendChild(saLine);
-      }
-
-      card.appendChild(el('p', 'feedback-copy', (g && g.feedback) || q.explanation));
-      if (q.sourceExcerpt) {
-        var qCite = el('p', 'source-quote');
-        qCite.appendChild(el('strong', '', t('study.fromNotes')));
-        qCite.appendChild(document.createTextNode('“' + q.sourceExcerpt + '”'));
-        card.appendChild(qCite);
-      }
-      items.appendChild(card);
+      if (g && g.verdict === 'correct') correctCount++;
+      else weakCount++;
     });
-    details.appendChild(items);
-    sheet.appendChild(details);
+
+    var filterRow = el('div', 'filter-pills-row');
+    var itemsWrap = el('div', 'review-items');
+
+    function renderReviewList(activeFilter) {
+      itemsWrap.replaceChildren();
+      var shown = 0;
+      state.exam.questions.forEach(function (q, idx) {
+        var g = state.grades[q.id];
+        var isCorrect = Boolean(g && g.verdict === 'correct');
+        if (activeFilter === 'weak' && isCorrect) return;
+        if (activeFilter === 'correct' && !isCorrect) return;
+        shown++;
+
+        var card = el('div', 'review-card');
+        var head = el('div', 'review-card-head');
+        head.appendChild(el('strong', '', 'Q' + (idx + 1) + ' · ' + q.topicTag));
+        var verdictText = g
+          ? (g.verdict === 'correct' ? t('study.verdictCorrect')
+            : g.verdict === 'partial' ? t('results.partialScore', { score: app.Grader.formatPoints(g.score) })
+            : t('study.verdictIncorrect'))
+          : t('results.notAnswered');
+        head.appendChild(el('span', '', verdictText));
+        card.appendChild(head);
+        card.appendChild(formattedEl('p', 'activity-title', q.prompt));
+
+        if (q.type === 'multiple_choice') {
+          var selText = g && typeof g.selectedIndex === 'number' && q.options[g.selectedIndex]
+            ? LETTERS[g.selectedIndex] + '. ' + q.options[g.selectedIndex]
+            : t('results.noneSelected');
+          var ansLine = el('p', 'feedback-copy');
+          ansLine.appendChild(el('strong', '', t('study.yourChoice') + ': '));
+          ansLine.appendChild(formattedEl('span', '', selText + ' · '));
+          ansLine.appendChild(el('strong', '', t('results.correctPrefix')));
+          ansLine.appendChild(formattedEl('span', '', LETTERS[q.correctIndex] + '. ' + q.options[q.correctIndex]));
+          card.appendChild(ansLine);
+        } else if (q.type === 'true_false') {
+          var tfSel = g && typeof g.selectedBool === 'boolean'
+            ? (g.selectedBool ? t('study.trueLabel') : t('study.falseLabel'))
+            : t('results.noneSelected');
+          var tfLine = el('p', 'feedback-copy');
+          tfLine.appendChild(el('strong', '', t('study.yourChoice') + ': '));
+          tfLine.appendChild(document.createTextNode(tfSel + ' · '));
+          tfLine.appendChild(el('strong', '', t('results.correctPrefix')));
+          tfLine.appendChild(document.createTextNode(q.correctBool ? t('study.trueLabel') : t('study.falseLabel')));
+          card.appendChild(tfLine);
+        } else {
+          var saLine = el('p', 'feedback-copy');
+          saLine.appendChild(el('strong', '', t('study.yourAnswer')));
+          saLine.appendChild(document.createTextNode((g && g.studentAnswer) ? g.studentAnswer : t('study.noAnswer')));
+          card.appendChild(saLine);
+        }
+
+        var pendingErr = state.gradingErrors && state.gradingErrors[q.id];
+        if (pendingErr) {
+          var pendBanner = el('div', 'inline-banner inline-banner--error');
+          pendBanner.appendChild(el('span', '', t('study.pendingNotice')));
+          var retryOne = el('button', 'btn-secondary btn-compact', t('results.retryGradeBtn'));
+          retryOne.type = 'button';
+          retryOne.addEventListener('click', function () { handlers.onRetryGradeQuestion(q.id); });
+          pendBanner.appendChild(retryOne);
+          card.appendChild(pendBanner);
+        } else {
+          card.appendChild(formattedEl('p', 'feedback-copy', (g && g.feedback) || q.explanation));
+        }
+
+        if (q.sourceExcerpt) {
+          var qCite = el('p', 'source-quote');
+          qCite.appendChild(el('strong', '', t('study.fromNotes')));
+          qCite.appendChild(formattedEl('span', '', '“' + q.sourceExcerpt + '”'));
+          card.appendChild(qCite);
+        }
+        itemsWrap.appendChild(card);
+      });
+      if (shown === 0) {
+        itemsWrap.appendChild(el('p', 'field-hint', t('results.noFilterMatch')));
+      }
+    }
+
+    [
+      { id: 'all', label: t('results.filterAll', { count: allCount }) },
+      { id: 'weak', label: t('results.filterWeak', { count: weakCount }) },
+      { id: 'correct', label: t('results.filterCorrect', { count: correctCount }) }
+    ].forEach(function (fItem) {
+      var fp = el('button', 'filter-pill', fItem.label);
+      fp.type = 'button';
+      fp.setAttribute('aria-pressed', resultsFilter === fItem.id ? 'true' : 'false');
+      fp.addEventListener('click', function () {
+        resultsFilter = fItem.id;
+        var allPills = filterRow.querySelectorAll('.filter-pill');
+        for (var k = 0; k < allPills.length; k++) {
+          allPills[k].setAttribute('aria-pressed', allPills[k] === fp ? 'true' : 'false');
+        }
+        renderReviewList(resultsFilter);
+      });
+      filterRow.appendChild(fp);
+    });
+
+    detailsEl.appendChild(filterRow);
+    renderReviewList(resultsFilter);
+    detailsEl.appendChild(itemsWrap);
+    sheet.appendChild(detailsEl);
 
     frag.appendChild(sheet);
     els.viewRoot.replaceChildren(frag);
@@ -2299,22 +2944,98 @@
 
     var c4 = el('article', 'kpi-card kpi-card--blue');
     var h4 = el('div', 'kpi-card-head');
-    h4.appendChild(el('span', 'kpi-label', t('home.weeklyLabel')));
+    h4.appendChild(el('span', 'kpi-label', t('stats.dueCardsLabel')));
     var i4 = el('span', 'kpi-icon-circle kpi-icon-circle--blue');
-    i4.appendChild(svgIcon(ICONS.target, 17));
+    i4.appendChild(svgIcon(ICONS.layers, 17));
     h4.appendChild(i4);
     c4.appendChild(h4);
-    var wRow = el('div', 'kpi-value-row');
-    wRow.appendChild(el('span', 'kpi-value', String(stats.weeklyCount)));
-    wRow.appendChild(el('span', 'kpi-unit', '/' + stats.weeklyTarget));
-    c4.appendChild(wRow);
-    var wTrack = el('div', 'kpi-progress-track');
-    var wFill = el('div', 'kpi-progress-fill');
-    wTrack.appendChild(wFill);
-    c4.appendChild(wTrack);
+    c4.appendChild(el('p', 'kpi-value', String(stats.dueFlashcardsCount || 0)));
+    c4.appendChild(el('p', 'kpi-sub', (stats.dueFlashcardsCount || 0) > 0 ? t('stats.dueCardsSub') : t('stats.dueCardsZero')));
     grid.appendChild(c4);
 
     stack.appendChild(grid);
+
+    // Insights Grid: SVG Score Trend + Cross-Test Weak Topics
+    var insights = el('div', 'stats-insights-grid');
+
+    var trendCard = el('article', 'trend-card');
+    trendCard.appendChild(el('h2', 'section-heading-group', t('stats.trendTitle')));
+    var trendData = Array.isArray(stats.scoreTrend) ? stats.scoreTrend : [];
+    if (trendData.length < 2) {
+      trendCard.appendChild(el('p', 'field-hint', t('stats.trendEmpty')));
+    } else {
+      var svgTrend = document.createElementNS(SVG_NS, 'svg');
+      svgTrend.setAttribute('class', 'trend-svg');
+      svgTrend.setAttribute('viewBox', '0 0 360 130');
+      svgTrend.setAttribute('role', 'img');
+      svgTrend.setAttribute('aria-label', t('stats.trendTitle'));
+
+      [25, 50, 75, 100].forEach(function (pctMark) {
+        var yPos = 115 - (pctMark * 0.95);
+        var guide = document.createElementNS(SVG_NS, 'line');
+        guide.setAttribute('x1', '14');
+        guide.setAttribute('x2', '346');
+        guide.setAttribute('y1', yPos.toFixed(1));
+        guide.setAttribute('y2', yPos.toFixed(1));
+        guide.setAttribute('stroke', 'var(--border-hairline)');
+        guide.setAttribute('stroke-dasharray', '3 3');
+        svgTrend.appendChild(guide);
+      });
+
+      var pts = trendData.map(function (pt, idx) {
+        var x = trendData.length === 1 ? 180 : 18 + (idx * (324 / (trendData.length - 1)));
+        var y = 115 - (Math.max(0, Math.min(100, pt.percentage)) * 0.95);
+        return { x: x, y: y, pct: pt.percentage };
+      });
+      var pathD = pts.map(function (p, i) { return (i === 0 ? 'M' : 'L') + p.x.toFixed(1) + ' ' + p.y.toFixed(1); }).join(' ');
+      var line = document.createElementNS(SVG_NS, 'path');
+      line.setAttribute('d', pathD);
+      line.setAttribute('fill', 'none');
+      line.setAttribute('stroke', 'var(--accent-fill)');
+      line.setAttribute('stroke-width', '2.5');
+      line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('stroke-linejoin', 'round');
+      svgTrend.appendChild(line);
+
+      pts.forEach(function (p) {
+        var dot = document.createElementNS(SVG_NS, 'circle');
+        dot.setAttribute('cx', p.x.toFixed(1));
+        dot.setAttribute('cy', p.y.toFixed(1));
+        dot.setAttribute('r', '4');
+        dot.setAttribute('fill', 'var(--bg-surface)');
+        dot.setAttribute('stroke', 'var(--accent-ink)');
+        dot.setAttribute('stroke-width', '2');
+        svgTrend.appendChild(dot);
+      });
+      trendCard.appendChild(svgTrend);
+    }
+    insights.appendChild(trendCard);
+
+    var weakCard = el('article', 'weak-topics-card');
+    weakCard.appendChild(el('h2', 'section-heading-group', t('stats.weakTopicsTitle')));
+    var persistentWeak = Array.isArray(stats.persistentWeakTopics) ? stats.persistentWeakTopics : [];
+    if (persistentWeak.length === 0) {
+      weakCard.appendChild(el('p', 'field-hint', t('stats.weakTopicsEmpty')));
+    } else {
+      persistentWeak.slice(0, 5).forEach(function (wt) {
+        var row = el('div', 'weak-topic-row');
+        var leftCol = el('div');
+        leftCol.appendChild(el('strong', 'topic-name', wt.topicTag));
+        leftCol.appendChild(el('p', 'activity-meta', wt.percentage + '% (' + app.Grader.formatPoints(wt.earnedPoints) + '/' + wt.totalQuestions + ')'));
+        row.appendChild(leftCol);
+        if (wt.latestHistoryId) {
+          var drillBtn = el('button', 'btn-secondary btn-compact', t('stats.drillTopicBtn'));
+          drillBtn.type = 'button';
+          drillBtn.addEventListener('click', function () {
+            handlers.onDrillPersistentWeakTopic(wt.topicTag, wt.latestHistoryId);
+          });
+          row.appendChild(drillBtn);
+        }
+        weakCard.appendChild(row);
+      });
+    }
+    insights.appendChild(weakCard);
+    stack.appendChild(insights);
 
     var subjCard = el('article', 'highlight-subject-card');
     var subjTile = el('span', 'badge-tile badge-tile--green');
@@ -2348,17 +3069,251 @@
 
     frag.appendChild(stack);
     els.viewRoot.replaceChildren(frag);
-    app.Motion.animateProgressFill(wFill, stats.weeklyCount / stats.weeklyTarget);
-    applyViewTransition('stats', '.kpi-card, .highlight-subject-card');
+    applyViewTransition('stats', '.kpi-card, .trend-card, .weak-topics-card');
+  }
+
+  function renderFlashcardsView(fcState, handlers) {
+    setDocumentTitle(t('title.flashcards'));
+    updateSidebarNav('create');
+
+    var frag = document.createDocumentFragment();
+    var stack = el('div', 'dashboard-stack');
+
+    var topRow = el('div', 'page-header-row');
+    var lockup = el('div', 'page-title-lockup');
+    var tile = el('span', 'badge-tile badge-tile--purple');
+    tile.appendChild(svgIcon(ICONS.layers, 20));
+    lockup.appendChild(tile);
+    var tCol = el('div');
+    tCol.appendChild(el('h1', 'view-heading', (fcState.title || t('flashcards.title'))));
+    tCol.appendChild(el('p', 'view-subline', t('flashcards.dueMeta', {
+      due: fcState.queue.length,
+      total: fcState.allCards.length
+    })));
+    lockup.appendChild(tCol);
+    topRow.appendChild(lockup);
+
+    var topBtns = el('div', 'study-top-actions');
+    if (fcState.queue.length > 0 && app.Ingest && app.Ingest.isSpeechSupported()) {
+      var cardObj = fcState.queue[0];
+      var speakFcBtn = el('button', 'btn-secondary btn-compact');
+      speakFcBtn.type = 'button';
+      speakFcBtn.appendChild(svgIcon(ICONS.volume, 15));
+      speakFcBtn.appendChild(el('span', '', fcState.isSpeaking ? t('study.stopListenBtn') : t('study.listenBtn')));
+      speakFcBtn.addEventListener('click', function () {
+        handlers.onToggleSpeak(fcState.flipped ? cardObj.back : cardObj.front, fcState.detectedLanguage);
+      });
+      topBtns.appendChild(speakFcBtn);
+    }
+    var backBtn = el('button', 'btn-secondary btn-compact', t('flashcards.backBtn'));
+    backBtn.type = 'button';
+    backBtn.addEventListener('click', function () { handlers.onNavigate('create'); });
+    topBtns.appendChild(backBtn);
+    topRow.appendChild(topBtns);
+    stack.appendChild(topRow);
+
+    if (fcState.allCards.length === 0) {
+      var empty = el('div', 'empty-state-card');
+      empty.appendChild(el('p', 'banner-title', t('flashcards.title')));
+      empty.appendChild(el('p', 'banner-sub', t('flashcards.emptySub')));
+      var goBtn = el('button', 'btn-primary', t('home.demoBtn'));
+      goBtn.type = 'button';
+      goBtn.addEventListener('click', handlers.onLaunchDemoFlashcards);
+      empty.appendChild(goBtn);
+      stack.appendChild(empty);
+    } else if (fcState.queue.length === 0) {
+      var done = el('div', 'empty-state-card');
+      done.appendChild(el('p', 'banner-title', t('flashcards.doneTitle')));
+      done.appendChild(el('p', 'banner-sub', t('flashcards.doneSub')));
+      var allBtn = el('button', 'btn-primary', t('flashcards.reviewAllBtn'));
+      allBtn.type = 'button';
+      allBtn.addEventListener('click', handlers.onReviewAllFlashcards);
+      done.appendChild(allBtn);
+      stack.appendChild(done);
+    } else {
+      var card = fcState.queue[0];
+      var stage = el('div', 'fc-stage');
+      var cardBtn = el('button', 'fc-card' + (fcState.flipped ? ' fc-card--flipped' : ''));
+      cardBtn.type = 'button';
+      cardBtn.setAttribute('aria-pressed', fcState.flipped ? 'true' : 'false');
+      cardBtn.addEventListener('click', handlers.onFlipFlashcard);
+
+      var frontFace = el('div', 'fc-face');
+      var fMeta = el('div', 'question-meta-row');
+      fMeta.appendChild(el('span', 'topic-chip', card.topicTag || 'General'));
+      fMeta.appendChild(el('span', 'type-label', t('flashcards.frontLabel')));
+      frontFace.appendChild(fMeta);
+      frontFace.appendChild(formattedEl('p', 'fc-face-text', card.front));
+      frontFace.appendChild(el('span', 'field-hint', t('flashcards.flipBtn')));
+      cardBtn.appendChild(frontFace);
+
+      var backFace = el('div', 'fc-face fc-face--back');
+      var bMeta = el('div', 'question-meta-row');
+      bMeta.appendChild(el('span', 'topic-chip', card.topicTag || 'General'));
+      bMeta.appendChild(el('span', 'type-label', t('flashcards.backLabel')));
+      backFace.appendChild(bMeta);
+      backFace.appendChild(formattedEl('p', 'fc-face-text', card.back));
+      if (card.sourceExcerpt) {
+        var bQuote = el('p', 'source-quote');
+        bQuote.appendChild(el('strong', '', t('study.fromNotes')));
+        bQuote.appendChild(formattedEl('span', '', '“' + card.sourceExcerpt + '”'));
+        backFace.appendChild(bQuote);
+      } else {
+        backFace.appendChild(el('span', 'field-hint', t('flashcards.ratePrompt')));
+      }
+      cardBtn.appendChild(backFace);
+      stage.appendChild(cardBtn);
+      stack.appendChild(stage);
+
+      if (fcState.flipped) {
+        var rateRow = el('div', 'fc-ratings-row');
+        [
+          { rating: 0, cls: 'fc-rating-btn--again', label: t('flashcards.rateAgain'), key: '1' },
+          { rating: 1, cls: 'fc-rating-btn--hard', label: t('flashcards.rateHard'), key: '2' },
+          { rating: 2, cls: 'fc-rating-btn--good', label: t('flashcards.rateGood'), key: '3' },
+          { rating: 3, cls: 'fc-rating-btn--easy', label: t('flashcards.rateEasy'), key: '4' }
+        ].forEach(function (r) {
+          var rb = el('button', 'fc-rating-btn ' + r.cls);
+          rb.type = 'button';
+          rb.appendChild(el('span', '', r.label));
+          rb.appendChild(el('span', 'field-hint', '[' + r.key + ']'));
+          rb.addEventListener('click', function () {
+            handlers.onRateFlashcard(fcState.setId, card.id, r.rating);
+          });
+          rateRow.appendChild(rb);
+        });
+        stack.appendChild(rateRow);
+      }
+    }
+
+    frag.appendChild(stack);
+    els.viewRoot.replaceChildren(frag);
+    applyViewTransition('flashcards');
+  }
+
+  function renderCramView(cramState, handlers) {
+    setDocumentTitle(t('title.cram'));
+    updateSidebarNav('create');
+
+    var sheetData = cramState.cramSheet;
+    var frag = document.createDocumentFragment();
+    var stack = el('div', 'dashboard-stack');
+
+    var topRow = el('div', 'page-header-row');
+    var lockup = el('div', 'page-title-lockup');
+    var tile = el('span', 'badge-tile badge-tile--green');
+    tile.appendChild(svgIcon(ICONS.doc, 20));
+    lockup.appendChild(tile);
+    var tCol = el('div');
+    tCol.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', t('cram.title')));
+    tCol.appendChild(el('h1', 'view-heading', sheetData ? sheetData.title : t('cram.title')));
+    lockup.appendChild(tCol);
+    topRow.appendChild(lockup);
+
+    var topBtns = el('div', 'study-top-actions');
+    if (sheetData && app.Ingest && app.Ingest.isSpeechSupported()) {
+      var speakCramBtn = el('button', 'btn-secondary btn-compact');
+      speakCramBtn.type = 'button';
+      speakCramBtn.appendChild(svgIcon(ICONS.volume, 15));
+      speakCramBtn.appendChild(el('span', '', cramState.isSpeaking ? t('study.stopListenBtn') : t('study.listenBtn')));
+      speakCramBtn.addEventListener('click', function () {
+        var spoken = sheetData.title + '. ' + sheetData.overview;
+        handlers.onToggleSpeak(spoken, sheetData.detectedLanguage);
+      });
+      topBtns.appendChild(speakCramBtn);
+    }
+    var printBtn = el('button', 'btn-secondary btn-compact');
+    printBtn.type = 'button';
+    printBtn.appendChild(svgIcon(ICONS.printer, 15));
+    printBtn.appendChild(el('span', '', t('cram.printBtn')));
+    printBtn.addEventListener('click', function () { window.print(); });
+    topBtns.appendChild(printBtn);
+
+    var backBtn = el('button', 'btn-secondary btn-compact', t('cram.backBtn'));
+    backBtn.type = 'button';
+    backBtn.addEventListener('click', function () { handlers.onNavigate('create'); });
+    topBtns.appendChild(backBtn);
+    topRow.appendChild(topBtns);
+    stack.appendChild(topRow);
+
+    if (sheetData) {
+      var cramWrap = el('div', 'cram-sheet');
+
+      var ovSec = el('section', 'cram-section');
+      ovSec.appendChild(el('h2', 'section-heading-group', t('cram.overviewTitle')));
+      ovSec.appendChild(formattedEl('p', 'feedback-copy', sheetData.overview));
+      cramWrap.appendChild(ovSec);
+
+      if (Array.isArray(sheetData.keyTerms) && sheetData.keyTerms.length > 0) {
+        var termSec = el('section', 'cram-section');
+        termSec.appendChild(el('h2', 'section-heading-group', t('cram.termsTitle')));
+        var termGrid = el('div', 'cram-grid');
+        sheetData.keyTerms.forEach(function (kt) {
+          var card = el('article', 'cram-item-card');
+          card.appendChild(formattedEl('strong', 'topic-name', kt.term));
+          card.appendChild(formattedEl('p', 'feedback-copy', kt.definition));
+          if (kt.sourceExcerpt) card.appendChild(formattedEl('p', 'source-quote', '“' + kt.sourceExcerpt + '”'));
+          termGrid.appendChild(card);
+        });
+        termSec.appendChild(termGrid);
+        cramWrap.appendChild(termSec);
+      }
+
+      if (Array.isArray(sheetData.formulasAndRules) && sheetData.formulasAndRules.length > 0) {
+        var formSec = el('section', 'cram-section');
+        formSec.appendChild(el('h2', 'section-heading-group', t('cram.formulasTitle')));
+        var formGrid = el('div', 'cram-grid');
+        sheetData.formulasAndRules.forEach(function (fr) {
+          var card = el('article', 'cram-item-card');
+          card.appendChild(formattedEl('strong', 'topic-name', fr.label));
+          if (fr.expression) card.appendChild(formattedEl('p', 'activity-title', fr.expression));
+          if (fr.explanation) card.appendChild(formattedEl('p', 'feedback-copy', fr.explanation));
+          if (fr.sourceExcerpt) card.appendChild(formattedEl('p', 'source-quote', '“' + fr.sourceExcerpt + '”'));
+          formGrid.appendChild(card);
+        });
+        formSec.appendChild(formGrid);
+        cramWrap.appendChild(formSec);
+      }
+
+      if (Array.isArray(sheetData.commonPitfalls) && sheetData.commonPitfalls.length > 0) {
+        var pitSec = el('section', 'cram-section');
+        pitSec.appendChild(el('h2', 'section-heading-group', t('cram.pitfallsTitle')));
+        var pitGrid = el('div', 'cram-grid');
+        sheetData.commonPitfalls.forEach(function (cp) {
+          var card = el('article', 'cram-item-card');
+          card.appendChild(formattedEl('strong', 'topic-name', cp.pitfall));
+          card.appendChild(formattedEl('p', 'feedback-copy', cp.tip));
+          if (cp.sourceExcerpt) card.appendChild(formattedEl('p', 'source-quote', '“' + cp.sourceExcerpt + '”'));
+          pitGrid.appendChild(card);
+        });
+        pitSec.appendChild(pitGrid);
+        cramWrap.appendChild(pitSec);
+      }
+
+      stack.appendChild(cramWrap);
+    }
+
+    frag.appendChild(stack);
+    els.viewRoot.replaceChildren(frag);
+    applyViewTransition('cram', '.cram-section');
+  }
+
+  function hasOpenDialog() {
+    return [els.aiDialog, els.planDialog, els.profileDialog, els.notesRefDialog].some(function (dlg) {
+      return Boolean(dlg && (dlg.open || dlg.hasAttribute('open')));
+    });
   }
 
   app.UI = {
     init: init,
+    hasOpenDialog: hasOpenDialog,
     applyTheme: applyTheme,
     updateAIStatus: updateAIStatus,
     updateProfileDisplay: updateProfileDisplay,
     setSidebarCollapsed: setSidebarCollapsed,
+    syncSidebarTooltips: syncSidebarTooltips,
     updateStudyTimerDisplay: updateStudyTimerDisplay,
+    updateStudyProgressInPlace: updateStudyProgressInPlace,
     openAIConnectModal: openAIConnectModal,
     refreshAIConnectModal: refreshAIConnectModal,
     closeAIConnectModal: closeAIConnectModal,
@@ -2366,12 +3321,16 @@
     closePlanExamModal: closePlanExamModal,
     openProfileModal: openProfileModal,
     closeProfileModal: closeProfileModal,
+    openNotesRefModal: openNotesRefModal,
+    closeNotesRefModal: closeNotesRefModal,
     announce: announce,
     renderHomeView: renderHomeView,
     renderCreateView: renderCreateView,
     renderStudyView: renderStudyView,
     renderResultsView: renderResultsView,
     renderHistoryView: renderHistoryView,
-    renderStatsView: renderStatsView
+    renderStatsView: renderStatsView,
+    renderFlashcardsView: renderFlashcardsView,
+    renderCramView: renderCramView
   };
 })(window.StudyApp = window.StudyApp || {});

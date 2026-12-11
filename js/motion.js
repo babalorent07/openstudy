@@ -30,7 +30,11 @@
     '.ai-status-pill',
     '.profile-chip',
     '.theme-seg-label',
-    '.theme-cycle-btn'
+    '.theme-cycle-btn',
+    '.fc-rating-btn',
+    '.filter-pill',
+    '.set-chip',
+    '.goal-step-btn'
   ].join(',');
 
   function prefersReducedMotion() {
@@ -203,6 +207,23 @@
     rootEl.addEventListener('pointercancel', releasePressed);
   }
 
+  /**
+   * Emotional Intent: Calm, tactile modal entrance with subtle spring settle.
+   * Easing Family: Spring physics (stiffness: 300, damping: 20), 320ms.
+   */
+  function animateDialogOpen(dialogEl) {
+    if (!canAnimate(dialogEl)) return;
+    var frames = SPRING_300_20.map(function (p, idx) {
+      var y = (1 - p) * 10;
+      var s = 0.97 + p * 0.03;
+      return {
+        opacity: idx === 0 ? 0 : Math.min(1, p * 1.4),
+        transform: 'translate3d(0, ' + y.toFixed(2) + 'px, 0) scale(' + s.toFixed(4) + ')'
+      };
+    });
+    dialogEl.animate(frames, { duration: 320, easing: 'linear', fill: 'both' });
+  }
+
   app.Motion = {
     CORP_EASE: CORP_EASE,
     ENTER_EASE: ENTER_EASE,
@@ -211,6 +232,7 @@
     animateFeedbackPop: animateFeedbackPop,
     animateProgressFill: animateProgressFill,
     animateErrorShake: animateErrorShake,
+    animateDialogOpen: animateDialogOpen,
     attachInteractivePhysics: attachInteractivePhysics
   };
 })(window.StudyApp = window.StudyApp || {});

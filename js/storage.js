@@ -5,8 +5,11 @@
   var SESSION_KEY = 'openstudy_session_v1';
   var HISTORY_KEY = 'openstudy_history_v1';
   var META_KEY = 'openstudy_meta_v1';
+  var STUDY_SETS_KEY = 'openstudy_sets_v1';
   var MAX_HISTORY_ITEMS = 30;
+  var MAX_STUDY_SETS = 40;
   var DEFAULT_WEEKLY_GOAL = 5;
+  var DAY_MS = 86400000;
 
   var PROVIDER_ORDER = ['openrouter', 'gemini', 'anthropic', 'openai', 'deepseek', 'groq', 'compatible'];
 
@@ -90,26 +93,36 @@
     return Object.prototype.hasOwnProperty.call(PROVIDER_DEFAULTS, provider);
   }
 
-  function isValidHttpUrl(value) {
+  function isLoopbackHost(hostname) {
+    var h = String(hostname || '').toLowerCase();
+    return h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1';
+  }
+
+  // Enforce HTTPS for remote AI services; allow plain HTTP only on local loopback
+  function isValidAIUrl(value) {
     if (typeof value !== 'string' || !value.trim()) return false;
     var trimmed = value.trim();
-    if (typeof URL !== 'function') {
-      return /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(trimmed);
+    if (typeof URL === 'function') {
+      try {
+        var parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:') return Boolean(parsed.hostname);
+        if (parsed.protocol === 'http:') return isLoopbackHost(parsed.hostname);
+        return false;
+      } catch (_err) {
+        return false;
+      }
     }
-    try {
-      var parsed = new URL(trimmed);
-      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-    } catch (_err) {
-      return false;
-    }
+    if (/^https:\/\/[^\s/$.?#][^\s]*$/i.test(trimmed)) return true;
+    return /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/[^\s]*)?$/i.test(trimmed);
   }
 
   function isProviderConfigured(provider, entry) {
     if (!isValidProvider(provider) || !entry || typeof entry !== 'object') return false;
     var key = typeof entry.apiKey === 'string' ? entry.apiKey.trim() : '';
     var baseUrl = typeof entry.baseUrl === 'string' ? entry.baseUrl.trim() : '';
+    if (baseUrl && !isValidAIUrl(baseUrl)) return false;
     if (provider === 'compatible') {
-      return isValidHttpUrl(baseUrl);
+      return isValidAIUrl(baseUrl);
     }
     return key.length > 0;
   }
@@ -181,7 +194,6 @@
         return empty;
       }
 
-      // Migrate v1 single-provider config cleanly
       var legacyProvider = isValidProvider(parsed.provider) ? parsed.provider : 'gemini';
       var legacyEntry = normalizeProviderEntry(parsed);
       empty.providers[legacyProvider] = legacyEntry;
@@ -219,6 +231,9 @@
     var provider = isValidProvider(input && input.provider) ? input.provider : 'gemini';
     var state = getAIState();
     var current = state.providers[provider] || { apiKey: '', model: '', baseUrl: '' };
+    var nextUrl = input && Object.prototype.hasOwnProperty.call(input, 'baseUrl')
+      ? String(input.baseUrl || '').trim()
+      : current.baseUrl;
     var nextEntry = {
       apiKey: input && Object.prototype.hasOwnProperty.call(input, 'apiKey')
         ? String(input.apiKey || '').trim()
@@ -226,9 +241,7 @@
       model: input && Object.prototype.hasOwnProperty.call(input, 'model')
         ? String(input.model || '').trim()
         : current.model,
-      baseUrl: input && Object.prototype.hasOwnProperty.call(input, 'baseUrl')
-        ? String(input.baseUrl || '').trim()
-        : current.baseUrl
+      baseUrl: nextUrl && isValidAIUrl(nextUrl) ? nextUrl : (nextUrl ? '' : '')
     };
     state.providers[provider] = nextEntry;
 
@@ -278,14 +291,20 @@
     var count = cfg && allowedCounts.indexOf(Number(cfg.questionCount)) !== -1
       ? Number(cfg.questionCount)
       : 10;
-    var mix = cfg && (cfg.questionMix === 'mixed' || cfg.questionMix === 'multiple_choice' || cfg.questionMix === 'short_answer')
+    var mix = cfg && (cfg.questionMix === 'mixed' || cfg.questionMix === 'multiple_choice' || cfg.questionMix === 'short_answer' || cfg.questionMix === 'varied')
       ? cfg.questionMix
       : 'mixed';
+    var studyMode = cfg && cfg.studyMode === 'exam' ? 'exam' : 'tutor';
+    var difficultyLevel = cfg && (cfg.difficultyLevel === 'E' || cfg.difficultyLevel === 'C' || cfg.difficultyLevel === 'A' || cfg.difficultyLevel === 'balanced')
+      ? cfg.difficultyLevel
+      : 'balanced';
     var timerRaw = cfg && cfg.timerMinutes ? Number(cfg.timerMinutes) : 0;
     var timerMinutes = Number.isFinite(timerRaw) && timerRaw >= 1 && timerRaw <= 240 ? Math.round(timerRaw) : null;
     return {
       questionCount: count,
       questionMix: mix,
+      studyMode: studyMode,
+      difficultyLevel: difficultyLevel,
       subject: cfg && typeof cfg.subject === 'string' ? cfg.subject.trim().slice(0, 80) : '',
       schoolLevel: cfg && typeof cfg.schoolLevel === 'string' ? cfg.schoolLevel.trim() : '',
       gradeLevel: cfg && typeof cfg.gradeLevel === 'string' ? cfg.gradeLevel.trim() : '',
@@ -317,7 +336,9 @@
         isReDrill: Boolean(parsed.isReDrill),
         reDrillTopics: Array.isArray(parsed.reDrillTopics) ? parsed.reDrillTopics : [],
         recordedInHistory: Boolean(parsed.recordedInHistory),
-        timerEndsAt: typeof parsed.timerEndsAt === 'number' ? parsed.timerEndsAt : null
+        timerEndsAt: typeof parsed.timerEndsAt === 'number' ? parsed.timerEndsAt : null,
+        isDemo: Boolean(parsed.isDemo),
+        activeSetId: typeof parsed.activeSetId === 'string' ? parsed.activeSetId : null
       };
     } catch (_err) { safeRemove(SESSION_KEY); return null; }
   }
@@ -338,7 +359,9 @@
       isReDrill: Boolean(session.isReDrill),
       reDrillTopics: Array.isArray(session.reDrillTopics) ? session.reDrillTopics : [],
       recordedInHistory: Boolean(session.recordedInHistory),
-      timerEndsAt: typeof session.timerEndsAt === 'number' ? session.timerEndsAt : null
+      timerEndsAt: typeof session.timerEndsAt === 'number' ? session.timerEndsAt : null,
+      isDemo: Boolean(session.isDemo),
+      activeSetId: typeof session.activeSetId === 'string' ? session.activeSetId : null
     }));
   }
 
@@ -382,7 +405,231 @@
     return updated;
   }
 
+  function updateHistoryEntry(id, patch) {
+    if (!id || !patch || typeof patch !== 'object') return getHistory();
+    var list = getHistory();
+    var updated = list.map(function (item) {
+      if (item.id !== id) return item;
+      return {
+        id: item.id,
+        completedAt: item.completedAt,
+        notes: item.notes,
+        config: item.config,
+        exam: item.exam,
+        answers: patch.answers || item.answers,
+        grades: patch.grades || item.grades,
+        summary: patch.summary || item.summary,
+        pastPrompts: item.pastPrompts,
+        isReDrill: item.isReDrill
+      };
+    });
+    safeWrite(HISTORY_KEY, JSON.stringify(updated));
+    return updated;
+  }
+
   function clearHistory() { safeRemove(HISTORY_KEY); return []; }
+
+  function normalizeFlashcard(card, index, nowMs) {
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    if (!card || typeof card !== 'object') return null;
+    var front = typeof card.front === 'string' ? card.front.trim() : '';
+    var back = typeof card.back === 'string' ? card.back.trim() : '';
+    if (!front || !back) return null;
+    var ef = typeof card.easeFactor === 'number' && Number.isFinite(card.easeFactor)
+      ? Math.max(1.3, Math.min(3.2, card.easeFactor))
+      : 2.5;
+    var reps = typeof card.repetitions === 'number' && Number.isFinite(card.repetitions) && card.repetitions >= 0
+      ? Math.floor(card.repetitions)
+      : 0;
+    var interval = typeof card.intervalDays === 'number' && Number.isFinite(card.intervalDays) && card.intervalDays >= 0
+      ? card.intervalDays
+      : 0;
+    var lapses = typeof card.lapses === 'number' && Number.isFinite(card.lapses) && card.lapses >= 0
+      ? Math.floor(card.lapses)
+      : 0;
+    var dueAt = typeof card.dueAt === 'number' && Number.isFinite(card.dueAt) ? card.dueAt : now;
+    return {
+      id: typeof card.id === 'string' && card.id.trim() ? card.id.trim() : 'fc_' + (index + 1),
+      topicTag: typeof card.topicTag === 'string' && card.topicTag.trim() ? card.topicTag.trim() : 'General',
+      front: front,
+      back: back,
+      sourceExcerpt: typeof card.sourceExcerpt === 'string' ? card.sourceExcerpt.trim() : '',
+      easeFactor: Math.round(ef * 100) / 100,
+      repetitions: reps,
+      intervalDays: interval,
+      lapses: lapses,
+      dueAt: dueAt,
+      lastReviewedAt: typeof card.lastReviewedAt === 'number' ? card.lastReviewedAt : null
+    };
+  }
+
+  // SM-2 / FSRS-lite spaced repetition scheduler: 0=Again, 1=Hard, 2=Good, 3=Easy
+  function scheduleFlashcard(card, rating, nowMs) {
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var normalized = normalizeFlashcard(card, 0, now) || {
+      id: 'fc_1',
+      topicTag: 'General',
+      front: '',
+      back: '',
+      sourceExcerpt: '',
+      easeFactor: 2.5,
+      repetitions: 0,
+      intervalDays: 0,
+      lapses: 0,
+      dueAt: now,
+      lastReviewedAt: null
+    };
+
+    var ef = normalized.easeFactor;
+    var reps = normalized.repetitions;
+    var interval = normalized.intervalDays;
+    var lapses = normalized.lapses;
+    var dueAt = now;
+
+    if (rating === 0) {
+      reps = 0;
+      lapses += 1;
+      interval = 0;
+      ef = Math.max(1.3, Math.round((ef - 0.2) * 100) / 100);
+      dueAt = now + 10 * 60 * 1000;
+    } else if (rating === 1) {
+      reps = Math.max(1, reps);
+      interval = interval <= 0 ? 1 : Math.max(1, Math.round(interval * 1.2));
+      ef = Math.max(1.3, Math.round((ef - 0.15) * 100) / 100);
+      dueAt = now + interval * DAY_MS;
+    } else if (rating === 3) {
+      reps += 1;
+      interval = reps === 1 ? 4 : Math.max(4, Math.round(interval * ef * 1.3));
+      ef = Math.min(3.2, Math.round((ef + 0.15) * 100) / 100);
+      dueAt = now + interval * DAY_MS;
+    } else {
+      reps += 1;
+      if (reps === 1) interval = 1;
+      else if (reps === 2) interval = 6;
+      else interval = Math.max(1, Math.round(interval * ef));
+      dueAt = now + interval * DAY_MS;
+    }
+
+    return {
+      id: normalized.id,
+      topicTag: normalized.topicTag,
+      front: normalized.front,
+      back: normalized.back,
+      sourceExcerpt: normalized.sourceExcerpt,
+      easeFactor: ef,
+      repetitions: reps,
+      intervalDays: interval,
+      lapses: lapses,
+      dueAt: dueAt,
+      lastReviewedAt: now
+    };
+  }
+
+  function normalizeStudySet(raw, nowMs) {
+    if (!raw || typeof raw !== 'object') return null;
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 100) : '';
+    var notes = typeof raw.notes === 'string' ? raw.notes : '';
+    if (!title && !notes.trim()) return null;
+    var cards = Array.isArray(raw.flashcards)
+      ? raw.flashcards.map(function (c, i) { return normalizeFlashcard(c, i, now); }).filter(Boolean)
+      : [];
+    return {
+      id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : 'set_' + now + '_' + Math.random().toString(36).slice(2, 7),
+      title: title || 'Untitled Study Set',
+      subject: typeof raw.subject === 'string' ? raw.subject.trim().slice(0, 80) : '',
+      schoolLevel: typeof raw.schoolLevel === 'string' ? raw.schoolLevel.trim() : '',
+      gradeLevel: typeof raw.gradeLevel === 'string' ? raw.gradeLevel.trim() : '',
+      notes: notes,
+      flashcards: cards,
+      cramSheet: raw.cramSheet && typeof raw.cramSheet === 'object' ? raw.cramSheet : null,
+      createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : now,
+      updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : now
+    };
+  }
+
+  function getStudySets() {
+    var raw = safeRead(STUDY_SETS_KEY);
+    if (!raw) return [];
+    try {
+      var parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) { safeRemove(STUDY_SETS_KEY); return []; }
+      return parsed.map(function (s) { return normalizeStudySet(s); }).filter(Boolean);
+    } catch (_err) {
+      safeRemove(STUDY_SETS_KEY);
+      return [];
+    }
+  }
+
+  function getStudySetById(id) {
+    if (!id) return null;
+    return getStudySets().find(function (s) { return s.id === id; }) || null;
+  }
+
+  function saveStudySet(input) {
+    var now = Date.now();
+    var sets = getStudySets();
+    var existingIdx = input && input.id ? sets.findIndex(function (s) { return s.id === input.id; }) : -1;
+    var existing = existingIdx >= 0 ? sets[existingIdx] : null;
+    var merged = normalizeStudySet({
+      id: existing ? existing.id : (input && input.id),
+      title: input && input.hasOwnProperty('title') ? input.title : (existing ? existing.title : ''),
+      subject: input && input.hasOwnProperty('subject') ? input.subject : (existing ? existing.subject : ''),
+      schoolLevel: input && input.hasOwnProperty('schoolLevel') ? input.schoolLevel : (existing ? existing.schoolLevel : ''),
+      gradeLevel: input && input.hasOwnProperty('gradeLevel') ? input.gradeLevel : (existing ? existing.gradeLevel : ''),
+      notes: input && input.hasOwnProperty('notes') ? input.notes : (existing ? existing.notes : ''),
+      flashcards: input && input.hasOwnProperty('flashcards') ? input.flashcards : (existing ? existing.flashcards : []),
+      cramSheet: input && input.hasOwnProperty('cramSheet') ? input.cramSheet : (existing ? existing.cramSheet : null),
+      createdAt: existing ? existing.createdAt : now,
+      updatedAt: now
+    }, now);
+    if (!merged) return null;
+    var nextSets = existingIdx >= 0
+      ? [merged].concat(sets.filter(function (_s, idx) { return idx !== existingIdx; }))
+      : [merged].concat(sets);
+    nextSets = nextSets.slice(0, MAX_STUDY_SETS);
+    safeWrite(STUDY_SETS_KEY, JSON.stringify(nextSets));
+    return merged;
+  }
+
+  function deleteStudySet(id) {
+    var updated = getStudySets().filter(function (s) { return s.id !== id; });
+    safeWrite(STUDY_SETS_KEY, JSON.stringify(updated));
+    return updated;
+  }
+
+  function updateFlashcardProgress(setId, cardId, rating, nowMs) {
+    var sets = getStudySets();
+    var idx = sets.findIndex(function (s) { return s.id === setId; });
+    if (idx < 0) return null;
+    var setObj = sets[idx];
+    var changed = false;
+    var updatedCard = null;
+    setObj.flashcards = setObj.flashcards.map(function (c) {
+      if (c.id !== cardId) return c;
+      changed = true;
+      updatedCard = scheduleFlashcard(c, rating, nowMs);
+      return updatedCard;
+    });
+    if (!changed) return null;
+    setObj.updatedAt = typeof nowMs === 'number' ? nowMs : Date.now();
+    sets[idx] = setObj;
+    safeWrite(STUDY_SETS_KEY, JSON.stringify(sets));
+    return { set: setObj, card: updatedCard };
+  }
+
+  function getDueFlashcardCount(studySets, nowMs) {
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var list = Array.isArray(studySets) ? studySets : getStudySets();
+    var count = 0;
+    list.forEach(function (s) {
+      if (!s || !Array.isArray(s.flashcards)) return;
+      s.flashcards.forEach(function (c) {
+        if (c && (typeof c.dueAt !== 'number' || c.dueAt <= now)) count++;
+      });
+    });
+    return count;
+  }
 
   function normalizeLanguagePref(val) {
     return val === 'sv' || val === 'en' ? val : 'auto';
@@ -459,7 +706,7 @@
     return monday.getTime();
   }
 
-  function computeStudyStats(historyList, weeklyGoalTarget) {
+  function computeStudyStats(historyList, weeklyGoalTarget, studySets) {
     var list = Array.isArray(historyList) ? historyList : [];
     var target = Number.isFinite(Number(weeklyGoalTarget)) && Number(weeklyGoalTarget) >= 1
       ? Math.round(Number(weeklyGoalTarget))
@@ -471,6 +718,7 @@
     var daySet = Object.create(null);
     var topicCounts = Object.create(null);
     var weakTopicSet = Object.create(null);
+    var topicAgg = Object.create(null);
 
     list.forEach(function (item) {
       var pct = item.summary && typeof item.summary.percentage === 'number' ? item.summary.percentage : 0;
@@ -483,6 +731,30 @@
           topicCounts[topic] = (topicCounts[topic] || 0) + 1;
         });
       }
+
+      if (item.summary && Array.isArray(item.summary.topicMastery)) {
+        item.summary.topicMastery.forEach(function (tm) {
+          if (!tm || !tm.topicTag) return;
+          var key = tm.topicTag;
+          if (!topicAgg[key]) {
+            topicAgg[key] = {
+              topicTag: key,
+              totalQuestions: 0,
+              earnedPoints: 0,
+              appearances: 0,
+              latestHistoryId: null
+            };
+          }
+          var qCount = Number(tm.questionCount) || 0;
+          var earned = Number(tm.earnedPoints) || 0;
+          topicAgg[key].totalQuestions += qCount;
+          topicAgg[key].earnedPoints += earned;
+          topicAgg[key].appearances += 1;
+          if (!topicAgg[key].latestHistoryId && item.notes && item.notes.trim()) {
+            topicAgg[key].latestHistoryId = item.id;
+          }
+        });
+      }
     });
 
     if (list.length > 0 && list[0].summary && Array.isArray(list[0].summary.weakTopics)) {
@@ -490,6 +762,32 @@
         if (w && w.topicTag) weakTopicSet[w.topicTag] = true;
       });
     }
+
+    var aggregatedTopicMastery = Object.keys(topicAgg).map(function (key) {
+      var b = topicAgg[key];
+      var pct = b.totalQuestions > 0 ? Math.round((b.earnedPoints / b.totalQuestions) * 100) : 0;
+      return {
+        topicTag: b.topicTag,
+        totalQuestions: b.totalQuestions,
+        earnedPoints: Math.round(b.earnedPoints * 100) / 100,
+        appearances: b.appearances,
+        percentage: pct,
+        needsPractice: pct < 70,
+        latestHistoryId: b.latestHistoryId
+      };
+    });
+    aggregatedTopicMastery.sort(function (a, b) { return a.percentage - b.percentage; });
+
+    var persistentWeakTopics = aggregatedTopicMastery.filter(function (t) { return t.needsPractice; });
+
+    var scoreTrend = list.slice(0, 12).reverse().map(function (item) {
+      return {
+        id: item.id,
+        title: item.exam ? item.exam.examTitle : '',
+        percentage: item.summary && typeof item.summary.percentage === 'number' ? item.summary.percentage : 0,
+        completedAt: item.completedAt
+      };
+    });
 
     var streakDays = 0;
     var today = new Date();
@@ -507,7 +805,7 @@
     if (list.length > 0 && typeof list[0].completedAt === 'number') {
       var lastDate = new Date(list[0].completedAt);
       var lastMidnight = new Date(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate());
-      daysSinceLastPractice = Math.max(0, Math.round((todayMidnight.getTime() - lastMidnight.getTime()) / 86400000));
+      daysSinceLastPractice = Math.max(0, Math.round((todayMidnight.getTime() - lastMidnight.getTime()) / DAY_MS));
     }
 
     var topSubject = null;
@@ -521,6 +819,7 @@
 
     var averageScore = totalTests > 0 ? Math.round(totalPct / totalTests) : 0;
     var weeklyGoalPct = Math.min(100, Math.round((weeklyCount / target) * 100));
+    var dueFlashcardsCount = getDueFlashcardCount(studySets);
 
     return {
       totalTests: totalTests,
@@ -531,14 +830,79 @@
       weeklyTarget: target,
       weeklyGoalPct: weeklyGoalPct,
       topSubject: topSubject,
-      latestWeakTopics: Object.keys(weakTopicSet)
+      latestWeakTopics: Object.keys(weakTopicSet),
+      scoreTrend: scoreTrend,
+      aggregatedTopicMastery: aggregatedTopicMastery,
+      persistentWeakTopics: persistentWeakTopics,
+      dueFlashcardsCount: dueFlashcardsCount
     };
+  }
+
+  // Export local study library (never exports AI secret keys)
+  function exportLibraryBackup() {
+    var payload = {
+      app: 'OpenStudy',
+      version: 1,
+      exportedAt: Date.now(),
+      meta: getMeta(),
+      history: getHistory(),
+      studySets: getStudySets()
+    };
+    return JSON.stringify(payload, null, 2);
+  }
+
+  function importLibraryBackup(rawJson) {
+    if (typeof rawJson !== 'string' || !rawJson.trim()) {
+      return { ok: false, reason: 'empty' };
+    }
+    try {
+      var parsed = JSON.parse(rawJson);
+      if (!parsed || typeof parsed !== 'object' || parsed.app !== 'OpenStudy' || parsed.version !== 1) {
+        return { ok: false, reason: 'invalid_schema' };
+      }
+      if (!Array.isArray(parsed.history) || !Array.isArray(parsed.studySets)) {
+        return { ok: false, reason: 'invalid_arrays' };
+      }
+
+      if (parsed.meta && typeof parsed.meta === 'object') {
+        saveMeta({
+          plannedExam: parsed.meta.plannedExam || null,
+          sidebarCollapsed: Boolean(parsed.meta.sidebarCollapsed),
+          notesDraft: typeof parsed.meta.notesDraft === 'string' ? parsed.meta.notesDraft : '',
+          userName: typeof parsed.meta.userName === 'string' ? parsed.meta.userName : '',
+          language: parsed.meta.language,
+          theme: parsed.meta.theme,
+          weeklyGoalTarget: parsed.meta.weeklyGoalTarget
+        });
+      }
+
+      var validHistory = parsed.history.filter(function (item) {
+        return item && typeof item === 'object' && item.exam && Array.isArray(item.exam.questions) && item.summary;
+      }).slice(0, MAX_HISTORY_ITEMS);
+      safeWrite(HISTORY_KEY, JSON.stringify(validHistory));
+
+      var validSets = parsed.studySets.map(function (s) {
+        return normalizeStudySet(s);
+      }).filter(Boolean).slice(0, MAX_STUDY_SETS);
+      safeWrite(STUDY_SETS_KEY, JSON.stringify(validSets));
+
+      return {
+        ok: true,
+        counts: {
+          history: validHistory.length,
+          studySets: validSets.length
+        }
+      };
+    } catch (_err) {
+      return { ok: false, reason: 'parse_error' };
+    }
   }
 
   app.Storage = {
     PROVIDER_ORDER: PROVIDER_ORDER,
     PROVIDER_DEFAULTS: PROVIDER_DEFAULTS,
     DEFAULT_WEEKLY_GOAL: DEFAULT_WEEKLY_GOAL,
+    isValidAIUrl: isValidAIUrl,
     isProviderConfigured: isProviderConfigured,
     isAIConnected: isAIConnected,
     getAIState: getAIState,
@@ -553,10 +917,20 @@
     clearSession: clearSession,
     getHistory: getHistory,
     addHistoryEntry: addHistoryEntry,
+    updateHistoryEntry: updateHistoryEntry,
     deleteHistoryEntry: deleteHistoryEntry,
     clearHistory: clearHistory,
+    getStudySets: getStudySets,
+    getStudySetById: getStudySetById,
+    saveStudySet: saveStudySet,
+    deleteStudySet: deleteStudySet,
+    scheduleFlashcard: scheduleFlashcard,
+    updateFlashcardProgress: updateFlashcardProgress,
+    getDueFlashcardCount: getDueFlashcardCount,
     getMeta: getMeta,
     saveMeta: saveMeta,
-    computeStudyStats: computeStudyStats
+    computeStudyStats: computeStudyStats,
+    exportLibraryBackup: exportLibraryBackup,
+    importLibraryBackup: importLibraryBackup
   };
 })(window.StudyApp = window.StudyApp || {});

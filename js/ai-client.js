@@ -22,20 +22,68 @@
   }
 
   function isValidHttpUrl(value) {
+    if (app.Storage && typeof app.Storage.isValidAIUrl === 'function') {
+      return app.Storage.isValidAIUrl(value);
+    }
     if (!isNonEmptyString(value)) return false;
     var trimmed = value.trim();
-    if (typeof URL !== 'function') {
-      return /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(trimmed);
+    if (typeof URL === 'function') {
+      try {
+        var parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:') return Boolean(parsed.hostname);
+        if (parsed.protocol === 'http:') {
+          var h = parsed.hostname.toLowerCase();
+          return h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1';
+        }
+        return false;
+      } catch (_err) {
+        return false;
+      }
     }
-    try {
-      var parsed = new URL(trimmed);
-      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-    } catch (_err) {
-      return false;
-    }
+    return /^https:\/\/[^\s/$.?#][^\s]*$/i.test(trimmed) ||
+      /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/[^\s]*)?$/i.test(trimmed);
   }
 
-  function validateGeneratedExam(raw) {
+  function normalizeForMatch(text) {
+    return String(text || '')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function excerptMatchesNotes(excerpt, notes) {
+    var normExcerpt = normalizeForMatch(excerpt);
+    var normNotes = normalizeForMatch(notes);
+    if (!normExcerpt || !normNotes) return false;
+    if (normNotes.indexOf(normExcerpt) !== -1) return true;
+    var words = normExcerpt.split(' ').filter(function (w) { return w.length >= 3; });
+    if (words.length === 0) {
+      words = normExcerpt.split(' ').filter(Boolean);
+    }
+    if (words.length === 0) return false;
+    var noteWords = Object.create(null);
+    normNotes.split(' ').forEach(function (w) { if (w) noteWords[w] = true; });
+    var matched = 0;
+    words.forEach(function (w) {
+      if (noteWords[w] || normNotes.indexOf(w) !== -1) matched++;
+    });
+    return (matched / words.length) >= 0.5;
+  }
+
+  function ensureUniqueId(rawId, seenIds, fallbackIndex) {
+    var base = isNonEmptyString(rawId) ? rawId.trim() : ('q' + fallbackIndex);
+    var candidate = base;
+    var suffix = 2;
+    while (seenIds[candidate]) {
+      candidate = base + '_' + suffix;
+      suffix++;
+    }
+    seenIds[candidate] = true;
+    return candidate;
+  }
+
+  function validateGeneratedExam(raw, options) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       return { valid: false, reason: 'Root must be an object.' };
     }
@@ -49,13 +97,19 @@
 
     var normalizedQuestions = [];
     var seenTopics = Object.create(null);
+    var seenIds = Object.create(null);
     topTopics.forEach(function (t) { seenTopics[t] = true; });
+
+    var notesText = options && typeof options.notes === 'string' ? options.notes.trim() : '';
+    var hasImages = Boolean(options && options.hasImages);
+    var shouldCheckExcerpts = notesText.length >= 40 && !hasImages;
+    var excerptMatchesCount = 0;
 
     for (var i = 0; i < raw.questions.length; i++) {
       var q = raw.questions[i];
       if (!q || typeof q !== 'object') return { valid: false, reason: 'Invalid question ' + (i + 1) };
       var qType = q.type;
-      if (qType !== 'multiple_choice' && qType !== 'short_answer') {
+      if (qType !== 'multiple_choice' && qType !== 'short_answer' && qType !== 'fill_blank' && qType !== 'true_false') {
         return { valid: false, reason: 'Invalid type on Q' + (i + 1) };
       }
       if (!isNonEmptyString(q.prompt)) return { valid: false, reason: 'Missing prompt on Q' + (i + 1) };
@@ -68,20 +122,49 @@
         : (isNonEmptyString(q.expectedAnswer) ? q.expectedAnswer.trim() : 'Review the cited section of your notes.');
       var sourceExcerpt = isNonEmptyString(q.sourceExcerpt) ? q.sourceExcerpt.trim() : '';
 
+      if (shouldCheckExcerpts) {
+        if (!sourceExcerpt) {
+          return { valid: false, reason: 'Missing sourceExcerpt on Q' + (i + 1) };
+        }
+        if (excerptMatchesNotes(sourceExcerpt, notesText)) {
+          excerptMatchesCount++;
+        }
+      }
+
+      var qId = ensureUniqueId(q.id, seenIds, i + 1);
+
       if (qType === 'multiple_choice') {
         var opts = cleanStringArray(q.options);
         if (opts.length !== 4) return { valid: false, reason: 'MC needs 4 options on Q' + (i + 1) };
-        var idx = typeof q.correctIndex === 'number' && Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex <= 3
-          ? q.correctIndex
-          : 0;
+        if (typeof q.correctIndex !== 'number' || !Number.isInteger(q.correctIndex) || q.correctIndex < 0 || q.correctIndex > 3) {
+          return { valid: false, reason: 'Invalid correctIndex on Q' + (i + 1) };
+        }
 
         normalizedQuestions.push({
-          id: isNonEmptyString(q.id) ? q.id.trim() : 'q' + (i + 1),
+          id: qId,
           type: 'multiple_choice',
           topicTag: topicTag,
           prompt: q.prompt.trim(),
           options: opts,
-          correctIndex: idx,
+          correctIndex: q.correctIndex,
+          correctBool: null,
+          expectedAnswer: null,
+          keyPoints: null,
+          explanation: explanation,
+          sourceExcerpt: sourceExcerpt
+        });
+      } else if (qType === 'true_false') {
+        if (typeof q.correctBool !== 'boolean') {
+          return { valid: false, reason: 'Invalid correctBool on Q' + (i + 1) };
+        }
+        normalizedQuestions.push({
+          id: qId,
+          type: 'true_false',
+          topicTag: topicTag,
+          prompt: q.prompt.trim(),
+          options: null,
+          correctIndex: null,
+          correctBool: q.correctBool,
           expectedAnswer: null,
           keyPoints: null,
           explanation: explanation,
@@ -93,17 +176,25 @@
         if (keyPts.length === 0 && expected) keyPts = [expected];
 
         normalizedQuestions.push({
-          id: isNonEmptyString(q.id) ? q.id.trim() : 'q' + (i + 1),
-          type: 'short_answer',
+          id: qId,
+          type: qType,
           topicTag: topicTag,
           prompt: q.prompt.trim(),
           options: null,
           correctIndex: null,
+          correctBool: null,
           expectedAnswer: expected,
           keyPoints: keyPts,
           explanation: explanation,
           sourceExcerpt: sourceExcerpt
         });
+      }
+    }
+
+    if (shouldCheckExcerpts) {
+      var minMatched = Math.ceil(normalizedQuestions.length * 0.6);
+      if (excerptMatchesCount < minMatched) {
+        return { valid: false, reason: 'sourceExcerpt quotes do not match the provided study notes.' };
       }
     }
 
@@ -117,6 +208,113 @@
         detectedLanguage: raw.detectedLanguage.trim(),
         topics: topicsList,
         questions: normalizedQuestions
+      }
+    };
+  }
+
+  function validateGeneratedFlashcards(raw, options) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { valid: false, reason: 'Root must be an object.' };
+    }
+    if (!Array.isArray(raw.cards) || raw.cards.length === 0) {
+      return { valid: false, reason: 'Cards array required.' };
+    }
+    var seenIds = Object.create(null);
+    var notesText = options && typeof options.notes === 'string' ? options.notes.trim() : '';
+    var shouldCheck = notesText.length >= 40;
+    var matchCount = 0;
+    var cards = [];
+
+    for (var i = 0; i < raw.cards.length; i++) {
+      var c = raw.cards[i];
+      if (!c || typeof c !== 'object') continue;
+      if (!isNonEmptyString(c.front) || !isNonEmptyString(c.back)) continue;
+      var excerpt = isNonEmptyString(c.sourceExcerpt) ? c.sourceExcerpt.trim() : '';
+      if (shouldCheck && excerpt && excerptMatchesNotes(excerpt, notesText)) matchCount++;
+      cards.push({
+        id: ensureUniqueId(c.id, seenIds, i + 1),
+        topicTag: isNonEmptyString(c.topicTag) ? c.topicTag.trim() : 'General',
+        front: c.front.trim(),
+        back: c.back.trim(),
+        sourceExcerpt: excerpt
+      });
+    }
+
+    if (cards.length === 0) return { valid: false, reason: 'No valid flashcards generated.' };
+    if (shouldCheck && matchCount < Math.ceil(cards.length * 0.5)) {
+      return { valid: false, reason: 'Flashcard excerpts do not match notes.' };
+    }
+    return {
+      valid: true,
+      data: {
+        detectedLanguage: isNonEmptyString(raw.detectedLanguage) ? raw.detectedLanguage.trim() : 'en',
+        cards: cards
+      }
+    };
+  }
+
+  function validateGeneratedCramSheet(raw, options) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { valid: false, reason: 'Root must be an object.' };
+    }
+    if (!isNonEmptyString(raw.title) || !isNonEmptyString(raw.overview)) {
+      return { valid: false, reason: 'title and overview required.' };
+    }
+    var cleanTerms = Array.isArray(raw.keyTerms)
+      ? raw.keyTerms.filter(function (x) { return x && isNonEmptyString(x.term) && isNonEmptyString(x.definition); }).map(function (x) {
+          return {
+            term: x.term.trim(),
+            definition: x.definition.trim(),
+            sourceExcerpt: isNonEmptyString(x.sourceExcerpt) ? x.sourceExcerpt.trim() : ''
+          };
+        })
+      : [];
+    var cleanFormulas = Array.isArray(raw.formulasAndRules)
+      ? raw.formulasAndRules.filter(function (x) { return x && isNonEmptyString(x.label) && (isNonEmptyString(x.expression) || isNonEmptyString(x.explanation)); }).map(function (x) {
+          return {
+            label: x.label.trim(),
+            expression: isNonEmptyString(x.expression) ? x.expression.trim() : '',
+            explanation: isNonEmptyString(x.explanation) ? x.explanation.trim() : '',
+            sourceExcerpt: isNonEmptyString(x.sourceExcerpt) ? x.sourceExcerpt.trim() : ''
+          };
+        })
+      : [];
+    var cleanPitfalls = Array.isArray(raw.commonPitfalls)
+      ? raw.commonPitfalls.filter(function (x) { return x && isNonEmptyString(x.pitfall) && isNonEmptyString(x.tip); }).map(function (x) {
+          return {
+            pitfall: x.pitfall.trim(),
+            tip: x.tip.trim(),
+            sourceExcerpt: isNonEmptyString(x.sourceExcerpt) ? x.sourceExcerpt.trim() : ''
+          };
+        })
+      : [];
+
+    if (cleanTerms.length === 0 && cleanFormulas.length === 0 && cleanPitfalls.length === 0) {
+      return { valid: false, reason: 'Cram sheet requires at least one section.' };
+    }
+
+    var notesText = options && typeof options.notes === 'string' ? options.notes.trim() : '';
+    var hasImages = Boolean(options && options.hasImages);
+    if (notesText.length >= 40 && !hasImages) {
+      var allItems = cleanTerms.concat(cleanFormulas).concat(cleanPitfalls);
+      var matchedCount = 0;
+      allItems.forEach(function (it) {
+        if (it.sourceExcerpt && excerptMatchesNotes(it.sourceExcerpt, notesText)) matchedCount++;
+      });
+      if (matchedCount < Math.ceil(allItems.length * 0.5)) {
+        return { valid: false, reason: 'Cram sheet excerpts do not match the provided study notes.' };
+      }
+    }
+
+    return {
+      valid: true,
+      data: {
+        detectedLanguage: isNonEmptyString(raw.detectedLanguage) ? raw.detectedLanguage.trim() : 'en',
+        title: raw.title.trim(),
+        overview: raw.overview.trim(),
+        keyTerms: cleanTerms,
+        formulasAndRules: cleanFormulas,
+        commonPitfalls: cleanPitfalls
       }
     };
   }
@@ -177,8 +375,10 @@
     return choice.message.content.trim();
   }
 
-  async function callProviderOnce(config, systemPrompt, userPrompt, signal, timeoutMs) {
-    var controller = new AbortController();
+  async function callProviderOnce(config, systemPrompt, userPrompt, signal, timeoutMs, images) {
+    var controller = typeof AbortController === 'function'
+      ? new AbortController()
+      : { signal: undefined, abort: function () {} };
     var timedOut = false;
     var timer = window.setTimeout(function () {
       timedOut = true;
@@ -194,6 +394,10 @@
       signal.addEventListener('abort', onExternalAbort, { once: true });
     }
 
+    var safeImages = Array.isArray(images)
+      ? images.filter(function (img) { return img && isNonEmptyString(img.mimeType) && isNonEmptyString(img.base64Data); })
+      : [];
+
     try {
       var req;
       if (config.provider === 'gemini') {
@@ -201,6 +405,10 @@
         if (!isValidHttpUrl(geminiBase)) {
           throw new StudyAIError('config', tr('err.badUrl', 'Check the custom service web address in AI settings.'), true);
         }
+        var geminiParts = [{ text: userPrompt }];
+        safeImages.forEach(function (img) {
+          geminiParts.push({ inlineData: { mimeType: img.mimeType, data: img.base64Data } });
+        });
         req = {
           url: geminiBase + '/' + encodeURIComponent(config.model || 'gemini-2.5-flash') + ':generateContent',
           init: {
@@ -208,7 +416,7 @@
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.apiKey },
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+              contents: [{ role: 'user', parts: geminiParts }],
               generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
             })
           }
@@ -218,6 +426,13 @@
         if (!isValidHttpUrl(anthropicBase)) {
           throw new StudyAIError('config', tr('err.badUrl', 'Check the custom service web address in AI settings.'), true);
         }
+        var anthropicContent = [{ type: 'text', text: userPrompt }];
+        safeImages.forEach(function (img) {
+          anthropicContent.push({
+            type: 'image',
+            source: { type: 'base64', media_type: img.mimeType, data: img.base64Data }
+          });
+        });
         req = {
           url: anthropicBase,
           init: {
@@ -233,7 +448,7 @@
               max_tokens: 4096,
               temperature: 0.2,
               system: systemPrompt,
-              messages: [{ role: 'user', content: userPrompt }]
+              messages: [{ role: 'user', content: anthropicContent }]
             })
           }
         };
@@ -246,21 +461,24 @@
         if (!isValidHttpUrl(openAIBase)) {
           throw new StudyAIError('config', tr('err.needCompatUrl', 'Add a valid web address for your compatible AI service in AI settings.'), true);
         }
-        var headers = {
-          'Content-Type': 'application/json'
-        };
+        var headers = { 'Content-Type': 'application/json' };
         if (config.apiKey && config.apiKey.trim()) {
           headers['Authorization'] = 'Bearer ' + config.apiKey.trim();
         }
         if (config.provider === 'openrouter') {
           headers['X-Title'] = 'OpenStudy';
         }
+        var userContent = safeImages.length > 0
+          ? [{ type: 'text', text: userPrompt }].concat(safeImages.map(function (img) {
+              return { type: 'image_url', image_url: { url: 'data:' + img.mimeType + ';base64,' + img.base64Data } };
+            }))
+          : userPrompt;
         var bodyPayload = {
           model: config.model || providerDefaults.defaultModel,
           temperature: 0.2,
           messages: [
             { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt }
+            { role: 'user', content: userContent }
           ]
         };
         if (config.provider !== 'compatible') {
@@ -280,7 +498,7 @@
       var res;
       try {
         res = await window.fetch(req.url, req.init);
-      } catch (fetchErr) {
+      } catch (_fetchErr) {
         if (signal && signal.aborted) throw new StudyAIError('aborted', tr('err.aborted', 'Request cancelled.'), true);
         if (timedOut) throw new StudyAIError('timeout', tr('err.timeout', 'The AI took too long to reply. Please try again.'), true);
         throw new StudyAIError('network', tr('err.network', "Couldn't reach the AI service right now. Check your internet connection or settings."), true);
@@ -312,16 +530,20 @@
       throw new StudyAIError('auth', tr('err.needKey', 'Connect your secret study key before continuing.'), true);
     }
 
+    var lastValidationReason = '';
     for (var attempt = 0; attempt < 2; attempt++) {
       var prompt = attempt === 0
         ? options.userPrompt
-        : options.userPrompt + '\n\nCORRECTION: Return valid JSON matching the exact schema with no extra text.';
-      var text = await callProviderOnce(config, options.systemPrompt, prompt, options.signal, options.timeoutMs);
+        : options.userPrompt + '\n\nCORRECTION: Return valid JSON matching the exact schema with verbatim sourceExcerpts and no extra text.' +
+          (lastValidationReason ? ' Fix: ' + lastValidationReason : '');
+      var text = await callProviderOnce(config, options.systemPrompt, prompt, options.signal, options.timeoutMs, options.images);
       try {
         var parsed = extractJSONObject(text);
         var val = options.validator(parsed);
         if (val && val.valid) return val.data;
+        lastValidationReason = val && val.reason ? String(val.reason) : '';
       } catch (_err) {
+        lastValidationReason = 'Invalid JSON syntax';
         // Retry once with explicit JSON correction prompt
       }
     }
@@ -510,7 +732,10 @@
 
   app.AIClient = {
     StudyAIError: StudyAIError,
+    excerptMatchesNotes: excerptMatchesNotes,
     validateGeneratedExam: validateGeneratedExam,
+    validateGeneratedFlashcards: validateGeneratedFlashcards,
+    validateGeneratedCramSheet: validateGeneratedCramSheet,
     requestStructuredJSON: requestStructuredJSON,
     isOneClickAuthSupported: isOneClickAuthSupported,
     startOpenRouterSignIn: startOpenRouterSignIn,

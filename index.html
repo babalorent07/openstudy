@@ -3,6 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="OpenStudy is a fast, privacy-first, open-source study platform for Chromebooks. Turn your notes into grounded practice tests, spaced-repetition flashcards, and 1-page cram sheets.">
+  <meta name="theme-color" content="#2E5144">
+  <link rel="canonical" href="https://babalorent07.github.io/openstudy/">
+  <meta property="og:title" content="OpenStudy — Free, Privacy-First Study & Practice Test Platform">
+  <meta property="og:description" content="Turn your notes, photos, PDFs, or documents into grounded practice tests, flashcards, and cram sheets right in your browser.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://babalorent07.github.io/openstudy/">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232E5144'/%3E%3Cpath d='M32 14L12 24L32 34L52 24L32 14Z' stroke='%23FFFFFF' stroke-width='3.5' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M21 29.5V40.5C21 44 25.9 47 32 47C38.1 47 43 44 43 40.5V29.5' stroke='%23FFFFFF' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.json">
   <title>Home — OpenStudy</title>
   <script>
     (function () {
@@ -73,6 +83,8 @@
           class="ai-status-pill"
           data-connected="false"
           aria-haspopup="dialog"
+          data-i18n-title="nav.aiSettings"
+          title="AI settings"
         >
           <span class="ai-pill-icon" aria-hidden="true">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
@@ -83,7 +95,7 @@
         </button>
 
         <nav class="sidebar-nav" aria-label="Primary sections">
-          <button type="button" class="nav-item" data-nav="home" aria-current="page">
+          <button type="button" class="nav-item" data-nav="home" aria-current="page" data-i18n-title="nav.home" title="Home">
             <span class="nav-icon" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
                 <path d="M3 10.5L12 3.5L21 10.5V20C21 20.55 20.55 21 20 21H14.5V15C14.5 14.45 14.05 14 13.5 14H10.5C9.95 14 9.5 14.45 9.5 15V21H4C3.45 21 3 20.55 3 20V10.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
@@ -92,7 +104,7 @@
             <span class="nav-text sidebar-label" data-i18n="nav.home">Home</span>
           </button>
 
-          <button type="button" class="nav-item" data-nav="create">
+          <button type="button" class="nav-item" data-nav="create" data-i18n-title="nav.create" title="Create Test">
             <span class="nav-icon" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
                 <path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
@@ -101,7 +113,7 @@
             <span class="nav-text sidebar-label" data-i18n="nav.create">Create Test</span>
           </button>
 
-          <button type="button" class="nav-item" data-nav="history">
+          <button type="button" class="nav-item" data-nav="history" data-i18n-title="nav.history" title="History">
             <span class="nav-icon" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
                 <path d="M3 12C3 7.03 7.03 3 12 3C16.97 3 21 7.03 21 12C21 16.97 16.97 21 12 21C8.82 21 6.02 19.35 4.42 16.85" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
@@ -112,7 +124,7 @@
             <span class="nav-text sidebar-label" data-i18n="nav.history">History</span>
           </button>
 
-          <button type="button" class="nav-item" data-nav="stats">
+          <button type="button" class="nav-item" data-nav="stats" data-i18n-title="nav.stats" title="Statistics">
             <span class="nav-icon" aria-hidden="true">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
                 <path d="M4 20V14M10 20V6M16 20V11M22 20H2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
@@ -412,6 +424,30 @@
         </select>
       </div>
 
+      <div class="field-group">
+        <label for="profile-goal-input" class="field-label" data-i18n="modal.profile.weeklyGoalLabel">Weekly practice goal (tests per week)</label>
+        <input
+          id="profile-goal-input"
+          name="weeklyGoalTarget"
+          type="number"
+          min="1"
+          max="20"
+          class="text-input"
+          value="5"
+        >
+      </div>
+
+      <div class="backup-box">
+        <p class="field-label" data-i18n="modal.profile.backupTitle">Portable study backup</p>
+        <p class="field-hint" data-i18n="modal.profile.backupDesc">Save your study sets, flashcards, and history to a file or restore them on another computer.</p>
+        <div class="backup-actions-row">
+          <button type="button" id="profile-export-btn" class="btn-secondary btn-compact" data-i18n="modal.profile.exportBtn">Export backup</button>
+          <button type="button" id="profile-import-btn" class="btn-secondary btn-compact" data-i18n="modal.profile.importBtn">Import backup</button>
+          <input type="file" id="profile-import-file" accept=".json,application/json" class="visually-hidden">
+        </div>
+        <p id="profile-backup-status" class="field-hint" hidden></p>
+      </div>
+
       <div class="modal-actions">
         <button type="button" id="profile-ai-btn" class="btn-secondary" data-i18n="modal.profile.aiSettings">
           AI settings
@@ -424,8 +460,39 @@
     </form>
   </dialog>
 
+  <!-- Non-Intrusive Source Notes Reference Dialog -->
+  <dialog
+    id="notes-ref-dialog"
+    class="modal-dialog modal-dialog--wide"
+    aria-labelledby="notes-ref-title"
+  >
+    <div class="modal-form">
+      <div class="modal-header">
+        <h2 id="notes-ref-title" class="modal-title" data-i18n="modal.notesRef.title">Source study notes</h2>
+        <button
+          type="button"
+          id="notes-ref-close"
+          class="icon-btn"
+          data-i18n-aria-label="modal.notesRef.closeAria"
+          aria-label="Close source study notes"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+          </svg>
+        </button>
+      </div>
+      <div id="notes-ref-body" class="notes-ref-body"></div>
+      <div class="modal-actions">
+        <div class="modal-actions-right">
+          <button type="button" id="notes-ref-done" class="btn-secondary" data-i18n="modal.ai.done">Done</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
   <script defer src="js/storage.js"></script>
   <script defer src="js/i18n.js"></script>
+  <script defer src="js/ingest.js"></script>
   <script defer src="js/prompts.js"></script>
   <script defer src="js/ai-client.js"></script>
   <script defer src="js/grader.js"></script>
