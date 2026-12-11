@@ -462,6 +462,7 @@
         subject: state.config.subject,
         schoolLevel: state.config.schoolLevel,
         gradeLevel: state.config.gradeLevel,
+        language: generated.detectedLanguage || app.Ingest.detectStudyLanguage(notesText),
         notes: state.notes,
         flashcards: generated.cards
       });
@@ -556,6 +557,7 @@
         subject: state.config.subject,
         schoolLevel: state.config.schoolLevel,
         gradeLevel: state.config.gradeLevel,
+        language: sheet.detectedLanguage || app.Ingest.detectStudyLanguage(notesText),
         notes: state.notes,
         cramSheet: sheet
       });
@@ -824,17 +826,18 @@
     app.UI.announce(t('msg.testDone'), false);
   }
 
-  function launchInteractiveDemo(openMode) {
+  function launchInteractiveDemo(openMode, langOverride) {
     flushAllDrafts();
     stopSpeakingNow();
     abortActiveRequest();
 
-    var lang = app.I18n.getLanguage();
+    var lang = typeof langOverride === 'string' && langOverride ? langOverride : app.I18n.getLanguage();
     var pack = app.Ingest.getDemoStudyPack(lang);
     var savedSet = app.Storage.saveStudySet({
       id: pack.id,
       title: pack.title,
       subject: pack.subject,
+      language: pack.exam.detectedLanguage,
       notes: pack.notes,
       flashcards: pack.flashcards,
       cramSheet: pack.cramSheet
@@ -867,6 +870,17 @@
         isSpeaking: false
       };
       state.view = 'flashcards';
+      render();
+      return;
+    }
+
+    if (openMode === 'cram') {
+      state.cram = {
+        setId: savedSet ? savedSet.id : pack.id,
+        cramSheet: (savedSet && savedSet.cramSheet) || pack.cramSheet,
+        isSpeaking: false
+      };
+      state.view = 'cram';
       render();
       return;
     }
@@ -926,13 +940,33 @@
     state.flashcards = {
       setId: target.id,
       title: target.title,
-      detectedLanguage: app.I18n.getLanguage(),
+      detectedLanguage: target.language || app.Ingest.detectStudyLanguage(target.notes) || app.I18n.getLanguage(),
       allCards: target.flashcards,
       queue: due,
       flipped: false,
       isSpeaking: false
     };
     state.view = 'flashcards';
+    render();
+  }
+
+  function openCramSheetForSet(setId) {
+    flushAllDrafts();
+    stopSpeakingNow();
+
+    var sets = app.Storage.getStudySets();
+    var target = setId
+      ? sets.find(function (s) { return s.id === setId; })
+      : sets.find(function (s) { return Boolean(s.cramSheet); });
+
+    if (!target || !target.cramSheet) return;
+
+    state.cram = {
+      setId: target.id,
+      cramSheet: target.cramSheet,
+      isSpeaking: false
+    };
+    state.view = 'cram';
     render();
   }
 
@@ -959,16 +993,20 @@
       app.UI.openPlanExamModal({ plannedExam: app.Storage.getMeta().plannedExam, focusTrigger: triggerEl });
     },
 
-    onLaunchDemo: function () {
-      launchInteractiveDemo('exam');
+    onLaunchDemo: function (langOverride) {
+      launchInteractiveDemo('exam', langOverride);
     },
 
-    onLaunchDemoFlashcards: function () {
-      launchInteractiveDemo('flashcards');
+    onLaunchDemoFlashcards: function (langOverride) {
+      launchInteractiveDemo('flashcards', langOverride);
     },
 
     onOpenFlashcards: function (setId) {
       openFlashcardsForSet(setId);
+    },
+
+    onOpenCramSheet: function (setId) {
+      openCramSheetForSet(setId);
     },
 
     onGenerateFlashcards: function () {
@@ -1032,6 +1070,7 @@
         subject: state.config.subject,
         schoolLevel: state.config.schoolLevel,
         gradeLevel: state.config.gradeLevel,
+        language: app.Ingest.detectStudyLanguage(state.notes),
         notes: state.notes
       });
       if (saved) {
@@ -1118,7 +1157,12 @@
     onConfigChange: function (patch) {
       if (patch.questionCount) state.config.questionCount = patch.questionCount;
       if (patch.questionMix) state.config.questionMix = patch.questionMix;
-      if (patch.studyMode) state.config.studyMode = patch.studyMode;
+      if (patch.studyMode) {
+        state.config.studyMode = patch.studyMode;
+        if (patch.studyMode === 'exam' && !state.config.timerMinutes && !patch.hasOwnProperty('timerMinutes')) {
+          state.config.timerMinutes = 15;
+        }
+      }
       if (patch.difficultyLevel) state.config.difficultyLevel = patch.difficultyLevel;
       if (patch.hasOwnProperty('subject')) state.config.subject = patch.subject;
       if (patch.hasOwnProperty('schoolLevel')) state.config.schoolLevel = patch.schoolLevel;

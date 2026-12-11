@@ -1390,11 +1390,24 @@
       heroCopy.appendChild(el('h2', 'banner-title', t('home.demoTitle')));
       heroCopy.appendChild(el('p', 'banner-sub', t('home.demoDesc')));
 
-      var demoBtn = el('button', 'btn-primary', t('home.demoBtn'));
-      demoBtn.type = 'button';
-      demoBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
-      demoBtn.addEventListener('click', handlers.onLaunchDemo);
-      heroActions.appendChild(demoBtn);
+      var uiLang = app.I18n.getLanguage();
+      var demoEnBtn = el('button', uiLang === 'sv' ? 'btn-secondary' : 'btn-primary', t('home.demoEnBtn'));
+      demoEnBtn.type = 'button';
+      if (uiLang !== 'sv') demoEnBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
+      demoEnBtn.addEventListener('click', function () { handlers.onLaunchDemo('en'); });
+
+      var demoSvBtn = el('button', uiLang === 'sv' ? 'btn-primary' : 'btn-secondary', t('home.demoSvBtn'));
+      demoSvBtn.type = 'button';
+      if (uiLang === 'sv') demoSvBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
+      demoSvBtn.addEventListener('click', function () { handlers.onLaunchDemo('sv'); });
+
+      if (uiLang === 'sv') {
+        heroActions.appendChild(demoSvBtn);
+        heroActions.appendChild(demoEnBtn);
+      } else {
+        heroActions.appendChild(demoEnBtn);
+        heroActions.appendChild(demoSvBtn);
+      }
 
       var ownBtn = el('button', 'btn-secondary', t('home.demoCreateBtn'));
       ownBtn.type = 'button';
@@ -1663,10 +1676,15 @@
       alertStrip.appendChild(aLeft);
 
       var aRight = el('div', 'banner-actions-row');
-      var demoStripBtn = el('button', 'btn-secondary btn-compact', t('create.demoBtn'));
-      demoStripBtn.type = 'button';
-      demoStripBtn.addEventListener('click', handlers.onLaunchDemo);
-      aRight.appendChild(demoStripBtn);
+      var demoStripEnBtn = el('button', 'btn-secondary btn-compact', t('home.demoEnBtn'));
+      demoStripEnBtn.type = 'button';
+      demoStripEnBtn.addEventListener('click', function () { handlers.onLaunchDemo('en'); });
+      aRight.appendChild(demoStripEnBtn);
+
+      var demoStripSvBtn = el('button', 'btn-secondary btn-compact', t('home.demoSvBtn'));
+      demoStripSvBtn.type = 'button';
+      demoStripSvBtn.addEventListener('click', function () { handlers.onLaunchDemo('sv'); });
+      aRight.appendChild(demoStripSvBtn);
 
       var connBtn = el('button', 'btn-primary btn-compact', t('home.connectBtn'));
       connBtn.type = 'button';
@@ -1707,14 +1725,65 @@
 
     var saveSetBtn = el('button', 'btn-secondary btn-compact', t('create.saveSetBtn'));
     saveSetBtn.type = 'button';
+
+    var saveInline = el('div', 'study-sets-save-inline');
+    saveInline.hidden = true;
+    var saveInlineLabel = el('label', 'study-sets-save-label');
+    saveInlineLabel.appendChild(el('span', 'sr-only', t('create.setTitleLabel')));
+    var saveInlineInput = document.createElement('input');
+    saveInlineInput.type = 'text';
+    saveInlineInput.className = 'create-input study-sets-save-input';
+    saveInlineInput.maxLength = 80;
+    saveInlineInput.placeholder = t('create.saveSetTitlePlaceholder');
+    saveInlineLabel.appendChild(saveInlineInput);
+    saveInline.appendChild(saveInlineLabel);
+
+    var saveConfirmBtn = el('button', 'btn-primary btn-compact', t('create.saveSetConfirm'));
+    saveConfirmBtn.type = 'button';
+    var saveCancelBtn = el('button', 'btn-secondary btn-compact', t('create.cancel'));
+    saveCancelBtn.type = 'button';
+    saveInline.appendChild(saveConfirmBtn);
+    saveInline.appendChild(saveCancelBtn);
+
+    function submitInlineSave() {
+      var chosen = saveInlineInput.value.trim();
+      if (!chosen) {
+        saveInlineInput.focus();
+        return;
+      }
+      saveInline.hidden = true;
+      saveSetBtn.hidden = false;
+      handlers.onSaveStudySet(chosen);
+    }
+
+    function cancelInlineSave() {
+      saveInline.hidden = true;
+      saveSetBtn.hidden = false;
+      saveSetBtn.focus();
+    }
+
     saveSetBtn.addEventListener('click', function () {
       var defaultTitle = state.config.subject || (state.notes ? state.notes.trim().split(/\n/)[0].slice(0, 48) : '');
-      var chosen = window.prompt(t('create.setTitlePrompt'), defaultTitle);
-      if (chosen !== null && chosen.trim()) {
-        handlers.onSaveStudySet(chosen.trim());
+      saveInlineInput.value = defaultTitle;
+      saveSetBtn.hidden = true;
+      saveInline.hidden = false;
+      saveInlineInput.focus();
+      saveInlineInput.select();
+    });
+    saveConfirmBtn.addEventListener('click', submitInlineSave);
+    saveCancelBtn.addEventListener('click', cancelInlineSave);
+    saveInlineInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitInlineSave();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelInlineSave();
       }
     });
+
     setsBar.appendChild(saveSetBtn);
+    setsBar.appendChild(saveInline);
     wideWrap.appendChild(setsBar);
 
     // Side-by-Side Workspace: Notes First (Left) + Test & Mode Controls (Right)
@@ -1864,6 +1933,8 @@
     cfgHead.appendChild(el('span', '', t('create.cardTitle')));
     cfgCard.appendChild(cfgHead);
 
+    var timerInput = null;
+
     // Tutor vs Exam Mode toggle
     var modeGroup = el('div', 'field-group');
     modeGroup.appendChild(el('span', 'field-label', t('create.studyModeLabel')));
@@ -1882,6 +1953,9 @@
       mInp.addEventListener('change', function () {
         handlers.onConfigChange({ studyMode: mItem.value });
         modeHint.textContent = mItem.value === 'exam' ? t('create.modeExamHint') : t('create.modeTutorHint');
+        if (mItem.value === 'exam' && timerInput && !timerInput.value) {
+          timerInput.value = '15';
+        }
       });
       mOpt.appendChild(mInp);
       mOpt.appendChild(el('span', 'theme-seg-label', mItem.label));
@@ -2003,7 +2077,7 @@
     var timerLabel = el('label', 'field-label', t('create.timerLabel'));
     timerLabel.setAttribute('for', 'create-timer-input');
     timerGroup.appendChild(timerLabel);
-    var timerInput = document.createElement('input');
+    timerInput = document.createElement('input');
     timerInput.id = 'create-timer-input';
     timerInput.type = 'number';
     timerInput.min = '1';
@@ -2046,18 +2120,40 @@
     createBtn.addEventListener('click', handlers.onCreateTest);
     modeActions.appendChild(createBtn);
 
+    var activeSet = state.activeSetId
+      ? studySets.find(function (s) { return s.id === state.activeSetId; }) || null
+      : null;
+
     var secondaryModes = el('div', 'create-secondary-modes');
+    var fcCol = el('div', 'create-mode-col');
     var fcModeBtn = el('button', 'btn-secondary btn-compact', t('create.flashcardsBtn'));
     fcModeBtn.type = 'button';
     fcModeBtn.disabled = Boolean(state.busyMessage);
     fcModeBtn.addEventListener('click', handlers.onGenerateFlashcards);
-    secondaryModes.appendChild(fcModeBtn);
+    fcCol.appendChild(fcModeBtn);
+    if (activeSet && Array.isArray(activeSet.flashcards) && activeSet.flashcards.length > 0) {
+      var openFcBtn = el('button', 'btn-ghost btn-compact', t('create.openFlashcardsBtn'));
+      openFcBtn.type = 'button';
+      openFcBtn.disabled = Boolean(state.busyMessage);
+      openFcBtn.addEventListener('click', function () { handlers.onOpenFlashcards(activeSet.id); });
+      fcCol.appendChild(openFcBtn);
+    }
+    secondaryModes.appendChild(fcCol);
 
+    var cramCol = el('div', 'create-mode-col');
     var cramModeBtn = el('button', 'btn-secondary btn-compact', t('create.cramSheetBtn'));
     cramModeBtn.type = 'button';
     cramModeBtn.disabled = Boolean(state.busyMessage);
     cramModeBtn.addEventListener('click', handlers.onGenerateCramSheet);
-    secondaryModes.appendChild(cramModeBtn);
+    cramCol.appendChild(cramModeBtn);
+    if (activeSet && activeSet.cramSheet) {
+      var openCramBtn = el('button', 'btn-ghost btn-compact', t('create.openCramSheetBtn'));
+      openCramBtn.type = 'button';
+      openCramBtn.disabled = Boolean(state.busyMessage);
+      openCramBtn.addEventListener('click', function () { handlers.onOpenCramSheet(activeSet.id); });
+      cramCol.appendChild(openCramBtn);
+    }
+    secondaryModes.appendChild(cramCol);
     modeActions.appendChild(secondaryModes);
     cfgCard.appendChild(modeActions);
 
@@ -3116,10 +3212,22 @@
       var empty = el('div', 'empty-state-card');
       empty.appendChild(el('p', 'banner-title', t('flashcards.title')));
       empty.appendChild(el('p', 'banner-sub', t('flashcards.emptySub')));
-      var goBtn = el('button', 'btn-primary', t('home.demoBtn'));
-      goBtn.type = 'button';
-      goBtn.addEventListener('click', handlers.onLaunchDemoFlashcards);
-      empty.appendChild(goBtn);
+      var fcUiLang = app.I18n.getLanguage();
+      var fcDemoRow = el('div', 'banner-actions-row banner-actions-row--center');
+      var goEnBtn = el('button', fcUiLang === 'sv' ? 'btn-secondary' : 'btn-primary', t('home.demoEnBtn'));
+      goEnBtn.type = 'button';
+      goEnBtn.addEventListener('click', function () { handlers.onLaunchDemoFlashcards('en'); });
+      var goSvBtn = el('button', fcUiLang === 'sv' ? 'btn-primary' : 'btn-secondary', t('home.demoSvBtn'));
+      goSvBtn.type = 'button';
+      goSvBtn.addEventListener('click', function () { handlers.onLaunchDemoFlashcards('sv'); });
+      if (fcUiLang === 'sv') {
+        fcDemoRow.appendChild(goSvBtn);
+        fcDemoRow.appendChild(goEnBtn);
+      } else {
+        fcDemoRow.appendChild(goEnBtn);
+        fcDemoRow.appendChild(goSvBtn);
+      }
+      empty.appendChild(fcDemoRow);
       stack.appendChild(empty);
     } else if (fcState.queue.length === 0) {
       var done = el('div', 'empty-state-card');

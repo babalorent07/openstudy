@@ -35,6 +35,24 @@
     querySelectorAll: function () { return []; }
   };
   globalThis.navigator = { language: 'en-US', languages: ['en-US'] };
+  if (typeof globalThis.TextEncoder === 'undefined') {
+    globalThis.TextEncoder = function () {};
+    globalThis.TextEncoder.prototype.encode = function (str) {
+      var s = unescape(encodeURIComponent(String(str)));
+      var out = new Uint8Array(s.length);
+      for (var i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+      return out;
+    };
+  }
+  if (typeof globalThis.TextDecoder === 'undefined') {
+    globalThis.TextDecoder = function () {};
+    globalThis.TextDecoder.prototype.decode = function (bytes) {
+      var arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      var bin = '';
+      for (var i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
+      return decodeURIComponent(escape(bin));
+    };
+  }
 
   function resetStorage() {
     store = {};
@@ -774,6 +792,104 @@
       return typeof b.textContent === 'string' && b.textContent.indexOf('Finish') !== -1;
     });
     assertEqual(hasPromotedFinish, true, 'Finish button must promote to btn-primary once all questions are completed');
+  });
+
+  test('app.Ingest: detectStudyLanguage distinguishes Swedish and English text', function () {
+    assert(typeof app.Ingest.detectStudyLanguage === 'function', 'detectStudyLanguage must be exported');
+    var svText = 'Fotosyntesen sker i växternas kloroplaster. Ljusreaktionerna i tylakoidmembranen bildar ATP och NADPH. Koldioxid binds i stromat.';
+    var enText = 'Photosynthesis occurs in chloroplasts. Light reactions in thylakoid membranes produce ATP and NADPH. Carbon dioxide is fixed in the stroma.';
+    assertEqual(app.Ingest.detectStudyLanguage(svText), 'sv');
+    assertEqual(app.Ingest.detectStudyLanguage(enText), 'en');
+  });
+
+  test('app.Ingest: findZipEntryInBuffer extracts files from Central Directory even if local compSize is 0', function () {
+    assert(typeof app.Ingest.findZipEntryInBuffer === 'function', 'findZipEntryInBuffer must be exported');
+    var enc = new TextEncoder();
+    var fileName = 'word/document.xml';
+    var nameBytes = enc.encode(fileName);
+    var xmlPayload = enc.encode('<w:document><w:p><w:r><w:t>Cell respiration in mitochondria</w:t></w:r></w:p></w:document>');
+
+    // Build synthetic ZIP: Local File Header (compSize = 0, simulating bit 3 / streaming DOCX)
+    var localHeaderSize = 30 + nameBytes.length;
+    var localDataOffset = localHeaderSize;
+    var totalLocalSize = localHeaderSize + xmlPayload.length;
+
+    var cdHeaderSize = 46 + nameBytes.length;
+    var eocdSize = 22;
+    var totalSize = totalLocalSize + cdHeaderSize + eocdSize;
+    var ab = new ArrayBuffer(totalSize);
+    var u8 = new Uint8Array(ab);
+    var dv = new DataView(ab);
+
+    // 1. Local file header: 0x04034b50
+    dv.setUint32(0, 0x04034b50, true);
+    dv.setUint16(4, 20, true); // version needed
+    dv.setUint16(6, 0x0008, true); // bit 3 set (streamed/descriptor)
+    dv.setUint16(8, 0, true); // compression = 0 (stored)
+    dv.setUint16(10, 0, true); // time
+    dv.setUint16(12, 0, true); // date
+    dv.setUint32(14, 0, true); // crc
+    dv.setUint32(18, 0, true); // compSize = 0 in local header!
+    dv.setUint32(22, 0, true); // uncompSize = 0 in local header!
+    dv.setUint16(26, nameBytes.length, true);
+    dv.setUint16(28, 0, true);
+    u8.set(nameBytes, 30);
+    u8.set(xmlPayload, localDataOffset);
+
+    // 2. Central Directory Header: 0x02014b50
+    var cdOffset = totalLocalSize;
+    dv.setUint32(cdOffset, 0x02014b50, true);
+    dv.setUint16(cdOffset + 4, 20, true);
+    dv.setUint16(cdOffset + 6, 20, true);
+    dv.setUint16(cdOffset + 8, 0x0008, true);
+    dv.setUint16(cdOffset + 10, 0, true); // compression = 0
+    dv.setUint16(cdOffset + 12, 0, true);
+    dv.setUint16(cdOffset + 14, 0, true);
+    dv.setUint32(cdOffset + 16, 0, true); // crc
+    dv.setUint32(cdOffset + 20, xmlPayload.length, true); // accurate compSize in central dir
+    dv.setUint32(cdOffset + 24, xmlPayload.length, true); // uncompSize
+    dv.setUint16(cdOffset + 28, nameBytes.length, true);
+    dv.setUint16(cdOffset + 30, 0, true); // extra
+    dv.setUint16(cdOffset + 32, 0, true); // comment
+    dv.setUint16(cdOffset + 34, 0, true);
+    dv.setUint16(cdOffset + 36, 0, true);
+    dv.setUint32(cdOffset + 38, 0, true);
+    dv.setUint32(cdOffset + 42, 0, true); // local header offset = 0
+    u8.set(nameBytes, cdOffset + 46);
+
+    // 3. End of Central Directory: 0x06054b50
+    var eocdOffset = cdOffset + cdHeaderSize;
+    dv.setUint32(eocdOffset, 0x06054b50, true);
+    dv.setUint16(eocdOffset + 4, 0, true);
+    dv.setUint16(eocdOffset + 6, 0, true);
+    dv.setUint16(eocdOffset + 8, 1, true); // entries on disk
+    dv.setUint16(eocdOffset + 10, 1, true); // total entries
+    dv.setUint32(eocdOffset + 12, cdHeaderSize, true); // cd size
+    dv.setUint32(eocdOffset + 16, cdOffset, true); // cd offset
+    dv.setUint16(eocdOffset + 20, 0, true); // comment length = 0
+
+    var entry = app.Ingest.findZipEntryInBuffer(ab, 'word/document.xml');
+    assert(entry !== null, 'Entry word/document.xml must be located via Central Directory');
+    assertEqual(entry.compression, 0);
+    assertEqual(entry.bytes.length, xmlPayload.length);
+    var dec = new TextDecoder('utf-8');
+    var decoded = dec.decode(entry.bytes);
+    assert(decoded.indexOf('Cell respiration') !== -1, 'Decoded payload must match original bytes');
+  });
+
+  test('app.Storage: saveStudySet normalizes and persists language', function () {
+    var set = app.Storage.saveStudySet({
+      title: 'Fotosyntes Prov',
+      subject: 'Biologi',
+      language: 'sv',
+      notes: 'Fotosyntes i tylakoider.'
+    });
+    assert(set !== null, 'Set must be saved');
+    assertEqual(set.language, 'sv', 'Language sv must be persisted on study set');
+
+    var retrieved = app.Storage.getStudySetById(set.id);
+    assert(retrieved !== null, 'Set must be retrieved');
+    assertEqual(retrieved.language, 'sv', 'Language sv must be retrieved from storage');
   });
 
   print('Tests run: ' + (passed + failed) + ' | Passed: ' + passed + ' | Failed: ' + failed);

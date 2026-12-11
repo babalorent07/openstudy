@@ -534,12 +534,15 @@
     var cards = Array.isArray(raw.flashcards)
       ? raw.flashcards.map(function (c, i) { return normalizeFlashcard(c, i, now); }).filter(Boolean)
       : [];
+    var lang = typeof raw.language === 'string' ? raw.language.trim().toLowerCase() : '';
+    var normLang = (lang === 'sv' || lang === 'en') ? lang : '';
     return {
       id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : 'set_' + now + '_' + Math.random().toString(36).slice(2, 7),
       title: title || 'Untitled Study Set',
       subject: typeof raw.subject === 'string' ? raw.subject.trim().slice(0, 80) : '',
       schoolLevel: typeof raw.schoolLevel === 'string' ? raw.schoolLevel.trim() : '',
       gradeLevel: typeof raw.gradeLevel === 'string' ? raw.gradeLevel.trim() : '',
+      language: normLang,
       notes: notes,
       flashcards: cards,
       cramSheet: raw.cramSheet && typeof raw.cramSheet === 'object' ? raw.cramSheet : null,
@@ -577,6 +580,7 @@
       subject: input && input.hasOwnProperty('subject') ? input.subject : (existing ? existing.subject : ''),
       schoolLevel: input && input.hasOwnProperty('schoolLevel') ? input.schoolLevel : (existing ? existing.schoolLevel : ''),
       gradeLevel: input && input.hasOwnProperty('gradeLevel') ? input.gradeLevel : (existing ? existing.gradeLevel : ''),
+      language: input && input.hasOwnProperty('language') ? input.language : (existing ? existing.language : ''),
       notes: input && input.hasOwnProperty('notes') ? input.notes : (existing ? existing.notes : ''),
       flashcards: input && input.hasOwnProperty('flashcards') ? input.flashcards : (existing ? existing.flashcards : []),
       cramSheet: input && input.hasOwnProperty('cramSheet') ? input.cramSheet : (existing ? existing.cramSheet : null),

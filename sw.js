@@ -1,4 +1,4 @@
-const CACHE_NAME = 'openstudy-static-v1';
+const CACHE_NAME = 'openstudy-static-v2';
 const ASSETS = [
   './',
   './index.html',

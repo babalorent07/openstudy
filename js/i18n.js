@@ -426,7 +426,15 @@
       'stats.drillTopicBtn': 'Practice topic',
       'stats.dueCardsLabel': 'Due Flashcards',
       'stats.dueCardsSub': 'Ready for spaced recall',
-      'stats.dueCardsZero': 'All caught up'
+      'stats.dueCardsZero': 'All caught up',
+
+      'home.demoEnBtn': 'English Demo (Photosynthesis)',
+      'home.demoSvBtn': 'Swedish Demo (Fotosyntes)',
+      'create.setTitleLabel': 'Study set name',
+      'create.saveSetTitlePlaceholder': 'e.g. Biology Ch. 4',
+      'create.saveSetConfirm': 'Save',
+      'create.openFlashcardsBtn': 'Open Flashcards',
+      'create.openCramSheetBtn': 'Open Cram Sheet'
     },
 
     sv: {
@@ -853,7 +861,15 @@
       'stats.drillTopicBtn': 'Öva område',
       'stats.dueCardsLabel': 'Väntande Flashcards',
       'stats.dueCardsSub': 'Redo för repetition',
-      'stats.dueCardsZero': 'Allt repeterat'
+      'stats.dueCardsZero': 'Allt repeterat',
+
+      'home.demoEnBtn': 'Engelsk demo (Photosynthesis)',
+      'home.demoSvBtn': 'Svensk demo (Fotosyntes)',
+      'create.setTitleLabel': 'Namn på studiepaket',
+      'create.saveSetTitlePlaceholder': 't.ex. Biologi kap. 4',
+      'create.saveSetConfirm': 'Spara',
+      'create.openFlashcardsBtn': 'Öppna flashcards',
+      'create.openCramSheetBtn': 'Öppna sammanfattning'
     }
   };
 

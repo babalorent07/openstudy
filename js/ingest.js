@@ -75,6 +75,26 @@
     }
   }
 
+  function detectStudyLanguage(text) {
+    var raw = String(text || '').trim();
+    if (!raw) return '';
+    var lower = raw.toLowerCase();
+    var svScore = 0;
+    var enScore = 0;
+
+    var svChars = lower.match(/[åäö]/g);
+    if (svChars) svScore += svChars.length * 3;
+
+    var svWords = lower.match(/\b(och|att|det|som|är|för|med|till|från|eller|inte|på|av|ett|den|har|kan|vid|sker|bildar|genom|mellan|utgör)\b/g);
+    if (svWords) svScore += svWords.length * 2;
+
+    var enWords = lower.match(/\b(the|and|that|with|for|from|this|which|are|was|into|have|can|not|occurs|produces|between|through|cells|energy)\b/g);
+    if (enWords) enScore += enWords.length * 2;
+
+    if (svScore === 0 && enScore === 0) return 'en';
+    return svScore > enScore ? 'sv' : 'en';
+  }
+
   function resolveSpeechLocale(detectedLanguage, uiLang) {
     var lang = String(detectedLanguage || uiLang || 'en').toLowerCase();
     if (lang.indexOf('sv') === 0 || lang.indexOf('swed') !== -1 || lang.indexOf('svens') !== -1) {
@@ -169,33 +189,93 @@
     return new Uint8Array(ab);
   }
 
-  // Zero-dependency offline .docx (ZIP + word/document.xml) text extractor
-  async function extractDocxText(file) {
-    var buffer = await file.arrayBuffer();
+  function findZipEntryInBuffer(buffer, targetName) {
+    if (!buffer || !targetName) return null;
     var bytes = new Uint8Array(buffer);
     var view = new DataView(buffer);
-    var pos = 0;
     var decoder = new TextDecoder('utf-8');
-    var docXmlBytes = null;
 
+    // 1. Primary path: locate End of Central Directory (handles bit-3 streaming ZIPs where local compSize === 0)
+    var minEocd = Math.max(0, bytes.length - 65557);
+    var eocdOffset = -1;
+    for (var i = bytes.length - 22; i >= minEocd; i--) {
+      if (view.getUint32(i, true) === 0x06054b50) {
+        var commentLen = view.getUint16(i + 20, true);
+        if (i + 22 + commentLen === bytes.length) {
+          eocdOffset = i;
+          break;
+        }
+      }
+    }
+
+    if (eocdOffset !== -1) {
+      var totalEntries = view.getUint16(eocdOffset + 10, true);
+      var cdOffset = view.getUint32(eocdOffset + 16, true);
+      var cdPos = cdOffset;
+      for (var entryIdx = 0; entryIdx < totalEntries && cdPos + 46 <= eocdOffset; entryIdx++) {
+        if (view.getUint32(cdPos, true) !== 0x02014b50) break;
+        var compression = view.getUint16(cdPos + 10, true);
+        var compSize = view.getUint32(cdPos + 20, true);
+        var nameLen = view.getUint16(cdPos + 28, true);
+        var extraLen = view.getUint16(cdPos + 30, true);
+        var entryCommentLen = view.getUint16(cdPos + 32, true);
+        var localOffset = view.getUint32(cdPos + 42, true);
+        var nameStart = cdPos + 46;
+        if (nameStart + nameLen > eocdOffset) break;
+        var fileName = decoder.decode(bytes.subarray(nameStart, nameStart + nameLen));
+        if (fileName === targetName) {
+          if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 0x04034b50) {
+            return null;
+          }
+          var localNameLen = view.getUint16(localOffset + 26, true);
+          var localExtraLen = view.getUint16(localOffset + 28, true);
+          var dataStart = localOffset + 30 + localNameLen + localExtraLen;
+          if (compSize === 0xffffffff || dataStart + compSize > bytes.length) return null;
+          return {
+            compression: compression,
+            bytes: bytes.subarray(dataStart, dataStart + compSize)
+          };
+        }
+        cdPos = nameStart + nameLen + extraLen + entryCommentLen;
+      }
+    }
+
+    // 2. Fallback path: walk local file headers sequentially
+    var pos = 0;
     while (pos + 30 <= bytes.length) {
       var sig = view.getUint32(pos, true);
       if (sig !== 0x04034b50) break;
-      var compression = view.getUint16(pos + 8, true);
-      var compSize = view.getUint32(pos + 18, true);
-      var nameLen = view.getUint16(pos + 26, true);
-      var extraLen = view.getUint16(pos + 28, true);
-      var nameStart = pos + 30;
-      var fileName = decoder.decode(bytes.subarray(nameStart, nameStart + nameLen));
-      var dataStart = nameStart + nameLen + extraLen;
-      if (compSize === 0xffffffff) break;
-      var slice = bytes.subarray(dataStart, dataStart + compSize);
-      if (fileName === 'word/document.xml') {
-        if (compression === 0) docXmlBytes = slice;
-        else if (compression === 8) docXmlBytes = await inflateRawBytes(slice);
-        break;
+      var lComp = view.getUint16(pos + 8, true);
+      var lCompSize = view.getUint32(pos + 18, true);
+      var lNameLen = view.getUint16(pos + 26, true);
+      var lExtraLen = view.getUint16(pos + 28, true);
+      var lNameStart = pos + 30;
+      if (lNameStart + lNameLen > bytes.length) break;
+      var lFileName = decoder.decode(bytes.subarray(lNameStart, lNameStart + lNameLen));
+      var lDataStart = lNameStart + lNameLen + lExtraLen;
+      if (lCompSize === 0xffffffff || lDataStart + lCompSize > bytes.length) break;
+      if (lFileName === targetName) {
+        return {
+          compression: lComp,
+          bytes: bytes.subarray(lDataStart, lDataStart + lCompSize)
+        };
       }
-      pos = dataStart + compSize;
+      if (lCompSize === 0) break;
+      pos = lDataStart + lCompSize;
+    }
+    return null;
+  }
+
+  // Zero-dependency offline .docx (ZIP + word/document.xml) text extractor
+  async function extractDocxText(file) {
+    var buffer = await file.arrayBuffer();
+    var decoder = new TextDecoder('utf-8');
+    var entry = findZipEntryInBuffer(buffer, 'word/document.xml');
+    var docXmlBytes = null;
+
+    if (entry) {
+      if (entry.compression === 0) docXmlBytes = entry.bytes;
+      else if (entry.compression === 8) docXmlBytes = await inflateRawBytes(entry.bytes);
     }
 
     if (!docXmlBytes) throw new Error('docx_parse_failed');
@@ -516,6 +596,8 @@
     countWordsFast: countWordsFast,
     tokenizeStudyText: tokenizeStudyText,
     renderFormattedText: renderFormattedText,
+    detectStudyLanguage: detectStudyLanguage,
+    findZipEntryInBuffer: findZipEntryInBuffer,
     isSpeechSupported: isSpeechSupported,
     speakText: speakText,
     stopSpeaking: stopSpeaking,
