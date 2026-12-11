@@ -1426,8 +1426,8 @@
       render();
     },
 
-    onExportBackup: function () {
-      var json = app.Storage.exportLibraryBackup();
+    onExportBackup: function (includeSecrets) {
+      var json = app.Storage.exportData(Boolean(includeSecrets));
       var blob = new Blob([json], { type: 'application/json' });
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
@@ -1440,14 +1440,38 @@
     },
 
     onImportBackup: function (rawJson) {
-      var res = app.Storage.importLibraryBackup(rawJson);
+      var res = app.Storage.importData(rawJson);
       if (res && res.ok) {
         var meta = app.Storage.getMeta();
         state.notes = meta.notesDraft || '';
+        if (state.view === 'study' || state.view === 'results') {
+          var restoredSession = app.Storage.getSession();
+          if (restoredSession) {
+            state.notes = restoredSession.notes || state.notes;
+            state.config = restoredSession.config || state.config;
+            state.exam = restoredSession.exam;
+            state.answers = restoredSession.answers || {};
+            state.grades = restoredSession.grades || {};
+            state.gradingErrors = {};
+            state.currentIndex = restoredSession.currentIndex || 0;
+            state.pastPrompts = restoredSession.pastPrompts || [];
+            state.isReDrill = Boolean(restoredSession.isReDrill);
+            state.reDrillTopics = restoredSession.reDrillTopics || [];
+            state.recordedInHistory = Boolean(restoredSession.recordedInHistory);
+            state.timerEndsAt = restoredSession.timerEndsAt || null;
+            state.isDemo = Boolean(restoredSession.isDemo);
+            state.activeSetId = restoredSession.activeSetId || null;
+            state.view = restoredSession.view;
+          } else if (!state.isDemo) {
+            state.exam = null;
+            state.view = 'home';
+          }
+        }
         app.I18n.setLanguage(meta.language);
         if (app.UI && typeof app.UI.syncSidebarTooltips === 'function') app.UI.syncSidebarTooltips();
         app.UI.applyTheme(meta.theme);
         app.UI.updateProfileDisplay(meta);
+        app.UI.updateAIStatus(app.Storage.getAIConfig());
         render();
       }
       return res;
@@ -1751,7 +1775,7 @@
       });
     }
 
-    if (typeof navigator !== 'undefined' && navigator.serviceWorker &&
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator &&
         (window.location.protocol === 'https:' || window.location.protocol === 'http:')) {
       navigator.serviceWorker.register('./sw.js').catch(function () {});
     }

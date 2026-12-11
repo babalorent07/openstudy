@@ -933,6 +933,9 @@
     if (els.profileGoalInput) {
       els.profileGoalInput.value = String(meta.weeklyGoalTarget || 5);
     }
+    if (els.profileIncludeSecrets) {
+      els.profileIncludeSecrets.checked = false;
+    }
     if (els.profileBackupStatus) {
       els.profileBackupStatus.hidden = true;
       els.profileBackupStatus.textContent = '';
@@ -1075,6 +1078,7 @@
     els.profileThemeSelect = document.getElementById('profile-theme-select');
     els.profileLanguageSelect = document.getElementById('profile-language-select');
     els.profileGoalInput = document.getElementById('profile-goal-input');
+    els.profileIncludeSecrets = document.getElementById('profile-include-secrets');
     els.profileExportBtn = document.getElementById('profile-export-btn');
     els.profileImportBtn = document.getElementById('profile-import-btn');
     els.profileImportFile = document.getElementById('profile-import-file');
@@ -1210,7 +1214,8 @@
 
     if (els.profileExportBtn) {
       els.profileExportBtn.addEventListener('click', function () {
-        if (modalHandlers.onExportBackup) modalHandlers.onExportBackup();
+        var includeSecrets = Boolean(els.profileIncludeSecrets && els.profileIncludeSecrets.checked);
+        if (modalHandlers.onExportBackup) modalHandlers.onExportBackup(includeSecrets);
       });
     }
     if (els.profileImportBtn && els.profileImportFile) {
@@ -1218,7 +1223,21 @@
       els.profileImportFile.addEventListener('change', function () {
         var file = els.profileImportFile.files && els.profileImportFile.files[0];
         if (!file) return;
+        if (!file.size || file.size > 10 * 1024 * 1024) {
+          if (els.profileBackupStatus) {
+            els.profileBackupStatus.textContent = t('modal.profile.importErr');
+            els.profileBackupStatus.hidden = false;
+          }
+          els.profileImportFile.value = '';
+          return;
+        }
         var reader = new FileReader();
+        reader.onerror = function () {
+          if (els.profileBackupStatus) {
+            els.profileBackupStatus.textContent = t('modal.profile.importErr');
+            els.profileBackupStatus.hidden = false;
+          }
+        };
         reader.onload = function () {
           var res = modalHandlers.onImportBackup ? modalHandlers.onImportBackup(String(reader.result || '')) : null;
           if (els.profileBackupStatus && res) {
@@ -3051,84 +3070,215 @@
 
     stack.appendChild(grid);
 
-    // Insights Grid: SVG Score Trend + Cross-Test Weak Topics
+    // Insights Grid: Pure SVG Score Trend (Area + Line + Hover Dots) + Cross-Test Topic Mastery Bars
     var insights = el('div', 'stats-insights-grid');
 
     var trendCard = el('article', 'trend-card');
-    trendCard.appendChild(el('h2', 'section-heading-group', t('stats.trendTitle')));
+    var trendHead = el('div', 'trend-card-head');
+    trendHead.appendChild(el('h2', 'section-heading-group', t('stats.trendTitle')));
+    var trendHoverPill = el('span', 'trend-hover-readout', '');
+    trendHoverPill.setAttribute('aria-live', 'polite');
+    trendHead.appendChild(trendHoverPill);
+    trendCard.appendChild(trendHead);
+
     var trendData = Array.isArray(stats.scoreTrend) ? stats.scoreTrend : [];
     if (trendData.length < 2) {
       trendCard.appendChild(el('p', 'field-hint', t('stats.trendEmpty')));
     } else {
+      var latestPt = trendData[trendData.length - 1];
+      var defaultReadout = '#' + trendData.length + ' · ' + latestPt.percentage + '%';
+      trendHoverPill.textContent = defaultReadout;
+
+      var chartW = 420;
+      var chartH = 176;
+      var padLeft = 40;
+      var padRight = 16;
+      var padTop = 16;
+      var padBottom = 28;
+      var plotW = chartW - padLeft - padRight;
+      var plotH = chartH - padTop - padBottom;
+      var baselineY = padTop + plotH;
+
       var svgTrend = document.createElementNS(SVG_NS, 'svg');
       svgTrend.setAttribute('class', 'trend-svg');
-      svgTrend.setAttribute('viewBox', '0 0 360 130');
+      svgTrend.setAttribute('viewBox', '0 0 ' + chartW + ' ' + chartH);
       svgTrend.setAttribute('role', 'img');
       svgTrend.setAttribute('aria-label', t('stats.trendTitle'));
 
-      [25, 50, 75, 100].forEach(function (pctMark) {
-        var yPos = 115 - (pctMark * 0.95);
+      // Deep Forest (#2E5144) vertical area gradient
+      var defs = document.createElementNS(SVG_NS, 'defs');
+      var grad = document.createElementNS(SVG_NS, 'linearGradient');
+      grad.setAttribute('id', 'openstudy-trend-area-grad');
+      grad.setAttribute('x1', '0');
+      grad.setAttribute('y1', '0');
+      grad.setAttribute('x2', '0');
+      grad.setAttribute('y2', '1');
+      var stopTop = document.createElementNS(SVG_NS, 'stop');
+      stopTop.setAttribute('offset', '0%');
+      stopTop.setAttribute('stop-color', '#2E5144');
+      stopTop.setAttribute('stop-opacity', '0.28');
+      var stopBottom = document.createElementNS(SVG_NS, 'stop');
+      stopBottom.setAttribute('offset', '100%');
+      stopBottom.setAttribute('stop-color', '#2E5144');
+      stopBottom.setAttribute('stop-opacity', '0.02');
+      grad.appendChild(stopTop);
+      grad.appendChild(stopBottom);
+      defs.appendChild(grad);
+      svgTrend.appendChild(defs);
+
+      [0, 25, 50, 75, 100].forEach(function (pctMark) {
+        var yPos = baselineY - (pctMark / 100) * plotH;
         var guide = document.createElementNS(SVG_NS, 'line');
-        guide.setAttribute('x1', '14');
-        guide.setAttribute('x2', '346');
+        guide.setAttribute('x1', String(padLeft));
+        guide.setAttribute('x2', String(chartW - padRight));
         guide.setAttribute('y1', yPos.toFixed(1));
         guide.setAttribute('y2', yPos.toFixed(1));
         guide.setAttribute('stroke', 'var(--border-hairline)');
-        guide.setAttribute('stroke-dasharray', '3 3');
+        guide.setAttribute('stroke-dasharray', pctMark === 0 ? 'none' : '3 3');
         svgTrend.appendChild(guide);
+
+        var yLabel = document.createElementNS(SVG_NS, 'text');
+        yLabel.setAttribute('x', String(padLeft - 6));
+        yLabel.setAttribute('y', (yPos + 3.5).toFixed(1));
+        yLabel.setAttribute('text-anchor', 'end');
+        yLabel.setAttribute('class', 'trend-axis-label');
+        yLabel.textContent = pctMark + '%';
+        svgTrend.appendChild(yLabel);
       });
 
       var pts = trendData.map(function (pt, idx) {
-        var x = trendData.length === 1 ? 180 : 18 + (idx * (324 / (trendData.length - 1)));
-        var y = 115 - (Math.max(0, Math.min(100, pt.percentage)) * 0.95);
-        return { x: x, y: y, pct: pt.percentage };
+        var pctClamped = Math.max(0, Math.min(100, pt.percentage));
+        var x = padLeft + (idx * (plotW / (trendData.length - 1)));
+        var y = baselineY - (pctClamped / 100) * plotH;
+        return {
+          idx: idx + 1,
+          x: x,
+          y: y,
+          pct: pctClamped,
+          title: pt.title || ('#' + (idx + 1))
+        };
       });
-      var pathD = pts.map(function (p, i) { return (i === 0 ? 'M' : 'L') + p.x.toFixed(1) + ' ' + p.y.toFixed(1); }).join(' ');
-      var line = document.createElementNS(SVG_NS, 'path');
-      line.setAttribute('d', pathD);
-      line.setAttribute('fill', 'none');
-      line.setAttribute('stroke', 'var(--accent-fill)');
-      line.setAttribute('stroke-width', '2.5');
-      line.setAttribute('stroke-linecap', 'round');
-      line.setAttribute('stroke-linejoin', 'round');
-      svgTrend.appendChild(line);
 
-      pts.forEach(function (p) {
+      var lineD = pts.map(function (p, i) {
+        return (i === 0 ? 'M' : 'L') + p.x.toFixed(1) + ' ' + p.y.toFixed(1);
+      }).join(' ');
+      var areaD = lineD + ' L' + pts[pts.length - 1].x.toFixed(1) + ' ' + baselineY.toFixed(1) +
+        ' L' + pts[0].x.toFixed(1) + ' ' + baselineY.toFixed(1) + ' Z';
+
+      var areaPath = document.createElementNS(SVG_NS, 'path');
+      areaPath.setAttribute('d', areaD);
+      areaPath.setAttribute('fill', 'url(#openstudy-trend-area-grad)');
+      svgTrend.appendChild(areaPath);
+
+      var linePath = document.createElementNS(SVG_NS, 'path');
+      linePath.setAttribute('d', lineD);
+      linePath.setAttribute('fill', 'none');
+      linePath.setAttribute('stroke', '#2E5144');
+      linePath.setAttribute('stroke-width', '2.5');
+      linePath.setAttribute('stroke-linecap', 'round');
+      linePath.setAttribute('stroke-linejoin', 'round');
+      svgTrend.appendChild(linePath);
+
+      var xStep = pts.length > 8 ? 2 : 1;
+      pts.forEach(function (p, idx) {
+        if (idx % xStep === 0 || idx === pts.length - 1) {
+          var xLabel = document.createElementNS(SVG_NS, 'text');
+          xLabel.setAttribute('x', p.x.toFixed(1));
+          xLabel.setAttribute('y', String(chartH - 7));
+          xLabel.setAttribute('text-anchor', idx === 0 ? 'start' : idx === pts.length - 1 ? 'end' : 'middle');
+          xLabel.setAttribute('class', 'trend-axis-label');
+          xLabel.textContent = '#' + p.idx;
+          svgTrend.appendChild(xLabel);
+        }
+
+        var dotGroup = document.createElementNS(SVG_NS, 'g');
+        dotGroup.setAttribute('class', 'trend-dot-group');
+        dotGroup.setAttribute('tabindex', '0');
+        dotGroup.setAttribute('role', 'img');
+        dotGroup.setAttribute('aria-label', p.title + ': ' + p.pct + '%');
+
+        var titleEl = document.createElementNS(SVG_NS, 'title');
+        titleEl.textContent = p.title + ' — ' + p.pct + '%';
+        dotGroup.appendChild(titleEl);
+
+        var hitTarget = document.createElementNS(SVG_NS, 'circle');
+        hitTarget.setAttribute('cx', p.x.toFixed(1));
+        hitTarget.setAttribute('cy', p.y.toFixed(1));
+        hitTarget.setAttribute('r', '12');
+        hitTarget.setAttribute('fill', 'transparent');
+        dotGroup.appendChild(hitTarget);
+
         var dot = document.createElementNS(SVG_NS, 'circle');
         dot.setAttribute('cx', p.x.toFixed(1));
         dot.setAttribute('cy', p.y.toFixed(1));
-        dot.setAttribute('r', '4');
-        dot.setAttribute('fill', 'var(--bg-surface)');
-        dot.setAttribute('stroke', 'var(--accent-ink)');
-        dot.setAttribute('stroke-width', '2');
-        svgTrend.appendChild(dot);
+        dot.setAttribute('r', '4.5');
+        dot.setAttribute('class', 'trend-dot');
+        dotGroup.appendChild(dot);
+
+        var showPoint = function () {
+          var shortTitle = p.title.length > 22 ? p.title.slice(0, 21) + '…' : p.title;
+          trendHoverPill.textContent = shortTitle + ' · ' + p.pct + '%';
+        };
+        var resetPoint = function () {
+          trendHoverPill.textContent = defaultReadout;
+        };
+        dotGroup.addEventListener('mouseenter', showPoint);
+        dotGroup.addEventListener('focus', showPoint);
+        dotGroup.addEventListener('mouseleave', resetPoint);
+        dotGroup.addEventListener('blur', resetPoint);
+
+        svgTrend.appendChild(dotGroup);
       });
       trendCard.appendChild(svgTrend);
     }
     insights.appendChild(trendCard);
 
     var weakCard = el('article', 'weak-topics-card');
-    weakCard.appendChild(el('h2', 'section-heading-group', t('stats.weakTopicsTitle')));
-    var persistentWeak = Array.isArray(stats.persistentWeakTopics) ? stats.persistentWeakTopics : [];
-    if (persistentWeak.length === 0) {
-      weakCard.appendChild(el('p', 'field-hint', t('stats.weakTopicsEmpty')));
+    weakCard.appendChild(el('h2', 'section-heading-group', t('stats.topicMasteryTitle')));
+    var topicMastery = Array.isArray(stats.aggregatedTopicMastery) ? stats.aggregatedTopicMastery : [];
+    if (topicMastery.length === 0) {
+      weakCard.appendChild(el('p', 'field-hint', t('stats.topicMasteryEmpty')));
     } else {
-      persistentWeak.slice(0, 5).forEach(function (wt) {
-        var row = el('div', 'weak-topic-row');
-        var leftCol = el('div');
-        leftCol.appendChild(el('strong', 'topic-name', wt.topicTag));
-        leftCol.appendChild(el('p', 'activity-meta', wt.percentage + '% (' + app.Grader.formatPoints(wt.earnedPoints) + '/' + wt.totalQuestions + ')'));
-        row.appendChild(leftCol);
-        if (wt.latestHistoryId) {
+      var masteryList = el('div', 'topic-mastery-list');
+      topicMastery.slice(0, 8).forEach(function (wt) {
+        var row = el('div', 'topic-mastery-row');
+        var topLine = el('div', 'topic-mastery-head');
+
+        var leftInfo = el('div', 'topic-mastery-label-col');
+        leftInfo.appendChild(el('strong', 'topic-name', wt.topicTag));
+        var metaDetail = app.Grader.formatPoints(wt.earnedPoints) + '/' + wt.totalQuestions + ' · ' +
+          (wt.appearances === 1 ? t('stats.topicTestsSingle') : t('stats.topicTestsPlural', { count: wt.appearances }));
+        leftInfo.appendChild(el('span', 'topic-mastery-sub', metaDetail));
+        topLine.appendChild(leftInfo);
+
+        var rightInfo = el('div', 'topic-mastery-actions');
+        var pctBadge = el('span', 'topic-mastery-pct' + (wt.needsPractice ? ' is-weak' : ' is-strong'), wt.percentage + '%');
+        rightInfo.appendChild(pctBadge);
+        if (wt.needsPractice && wt.latestHistoryId) {
           var drillBtn = el('button', 'btn-secondary btn-compact', t('stats.drillTopicBtn'));
           drillBtn.type = 'button';
           drillBtn.addEventListener('click', function () {
             handlers.onDrillPersistentWeakTopic(wt.topicTag, wt.latestHistoryId);
           });
-          row.appendChild(drillBtn);
+          rightInfo.appendChild(drillBtn);
         }
-        weakCard.appendChild(row);
+        topLine.appendChild(rightInfo);
+        row.appendChild(topLine);
+
+        var track = el('div', 'topic-mastery-track');
+        track.setAttribute('role', 'progressbar');
+        track.setAttribute('aria-valuemin', '0');
+        track.setAttribute('aria-valuemax', '100');
+        track.setAttribute('aria-valuenow', String(wt.percentage));
+        track.setAttribute('aria-label', wt.topicTag + ' ' + wt.percentage + '%');
+        var fill = el('div', 'topic-mastery-fill' + (wt.needsPractice ? ' is-weak' : ' is-strong'));
+        fill.style.width = Math.max(4, Math.min(100, wt.percentage)) + '%';
+        track.appendChild(fill);
+        row.appendChild(track);
+
+        masteryList.appendChild(row);
       });
+      weakCard.appendChild(masteryList);
     }
     insights.appendChild(weakCard);
     stack.appendChild(insights);

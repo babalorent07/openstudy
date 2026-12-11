@@ -440,9 +440,13 @@
       <div class="backup-box">
         <p class="field-label" data-i18n="modal.profile.backupTitle">Portable study backup</p>
         <p class="field-hint" data-i18n="modal.profile.backupDesc">Save your study sets, flashcards, and history to a file or restore them on another computer.</p>
+        <label class="backup-secret-toggle">
+          <input type="checkbox" id="profile-include-secrets">
+          <span data-i18n="modal.profile.includeSecrets">Include secret study keys in backup (keep this file private)</span>
+        </label>
         <div class="backup-actions-row">
-          <button type="button" id="profile-export-btn" class="btn-secondary btn-compact" data-i18n="modal.profile.exportBtn">Export backup</button>
-          <button type="button" id="profile-import-btn" class="btn-secondary btn-compact" data-i18n="modal.profile.importBtn">Import backup</button>
+          <button type="button" id="profile-export-btn" class="btn-secondary btn-compact" data-i18n="modal.profile.exportBtn">Download study backup</button>
+          <button type="button" id="profile-import-btn" class="btn-secondary btn-compact" data-i18n="modal.profile.importBtn">Restore from file</button>
           <input type="file" id="profile-import-file" accept=".json,application/json" class="visually-hidden">
         </div>
         <p id="profile-backup-status" class="field-hint" hidden></p>

@@ -842,20 +842,26 @@
     };
   }
 
-  // Export local study library (never exports AI secret keys)
-  function exportLibraryBackup() {
+  // Export local study backup (excludes secret study keys unless explicitly opted in)
+  function exportData(optionsOrBool) {
+    var includeSecrets = optionsOrBool === true ||
+      Boolean(optionsOrBool && typeof optionsOrBool === 'object' && optionsOrBool.includeSecrets === true);
     var payload = {
       app: 'OpenStudy',
       version: 1,
       exportedAt: Date.now(),
       meta: getMeta(),
       history: getHistory(),
-      studySets: getStudySets()
+      studySets: getStudySets(),
+      session: getSession()
     };
+    if (includeSecrets) {
+      payload.aiState = getAIState();
+    }
     return JSON.stringify(payload, null, 2);
   }
 
-  function importLibraryBackup(rawJson) {
+  function importData(rawJson) {
     if (typeof rawJson !== 'string' || !rawJson.trim()) {
       return { ok: false, reason: 'empty' };
     }
@@ -864,8 +870,26 @@
       if (!parsed || typeof parsed !== 'object' || parsed.app !== 'OpenStudy' || parsed.version !== 1) {
         return { ok: false, reason: 'invalid_schema' };
       }
-      if (!Array.isArray(parsed.history) || !Array.isArray(parsed.studySets)) {
+      if (!Array.isArray(parsed.history)) {
         return { ok: false, reason: 'invalid_arrays' };
+      }
+      if (parsed.studySets !== undefined && !Array.isArray(parsed.studySets)) {
+        return { ok: false, reason: 'invalid_arrays' };
+      }
+      if (parsed.meta !== undefined && (parsed.meta === null || typeof parsed.meta !== 'object')) {
+        return { ok: false, reason: 'invalid_meta' };
+      }
+      var hasSessionProp = Object.prototype.hasOwnProperty.call(parsed, 'session');
+      if (hasSessionProp && parsed.session !== null) {
+        if (typeof parsed.session !== 'object' || !parsed.session.exam || !Array.isArray(parsed.session.exam.questions)) {
+          return { ok: false, reason: 'invalid_session' };
+        }
+      }
+      var hasAiProp = Object.prototype.hasOwnProperty.call(parsed, 'aiState');
+      if (hasAiProp && parsed.aiState !== null) {
+        if (typeof parsed.aiState !== 'object' || !parsed.aiState.providers || typeof parsed.aiState.providers !== 'object') {
+          return { ok: false, reason: 'invalid_ai_state' };
+        }
       }
 
       if (parsed.meta && typeof parsed.meta === 'object') {
@@ -885,16 +909,52 @@
       }).slice(0, MAX_HISTORY_ITEMS);
       safeWrite(HISTORY_KEY, JSON.stringify(validHistory));
 
-      var validSets = parsed.studySets.map(function (s) {
-        return normalizeStudySet(s);
-      }).filter(Boolean).slice(0, MAX_STUDY_SETS);
-      safeWrite(STUDY_SETS_KEY, JSON.stringify(validSets));
+      var validSets = Array.isArray(parsed.studySets)
+        ? parsed.studySets.map(function (s) { return normalizeStudySet(s); }).filter(Boolean).slice(0, MAX_STUDY_SETS)
+        : [];
+      if (Array.isArray(parsed.studySets)) {
+        safeWrite(STUDY_SETS_KEY, JSON.stringify(validSets));
+      }
+
+      if (hasSessionProp) {
+        if (parsed.session === null) clearSession();
+        else saveSession(parsed.session);
+      }
+
+      var importedSecrets = false;
+      if (hasAiProp && parsed.aiState && typeof parsed.aiState === 'object') {
+        var nextAIState = createEmptyAIState();
+        PROVIDER_ORDER.forEach(function (p) {
+          if (parsed.aiState.providers[p]) {
+            var entry = normalizeProviderEntry(parsed.aiState.providers[p]);
+            if (entry.baseUrl && !isValidAIUrl(entry.baseUrl)) {
+              entry.baseUrl = '';
+            }
+            nextAIState.providers[p] = entry;
+          }
+        });
+        var candidate = isValidProvider(parsed.aiState.activeProvider) ? parsed.aiState.activeProvider : null;
+        if (candidate && isProviderConfigured(candidate, nextAIState.providers[candidate])) {
+          nextAIState.activeProvider = candidate;
+        } else {
+          var firstReady = PROVIDER_ORDER.find(function (p) {
+            return isProviderConfigured(p, nextAIState.providers[p]);
+          });
+          nextAIState.activeProvider = firstReady || null;
+        }
+        writeAIState(nextAIState);
+        importedSecrets = Boolean(nextAIState.activeProvider || PROVIDER_ORDER.some(function (p) {
+          return Boolean(nextAIState.providers[p].apiKey);
+        }));
+      }
 
       return {
         ok: true,
         counts: {
           history: validHistory.length,
-          studySets: validSets.length
+          studySets: Array.isArray(parsed.studySets) ? validSets.length : getStudySets().length,
+          hasSession: Boolean(getSession()),
+          includesSecrets: importedSecrets
         }
       };
     } catch (_err) {
@@ -934,7 +994,9 @@
     getMeta: getMeta,
     saveMeta: saveMeta,
     computeStudyStats: computeStudyStats,
-    exportLibraryBackup: exportLibraryBackup,
-    importLibraryBackup: importLibraryBackup
+    exportData: exportData,
+    importData: importData,
+    exportLibraryBackup: exportData,
+    importLibraryBackup: importData
   };
 })(window.StudyApp = window.StudyApp || {});
