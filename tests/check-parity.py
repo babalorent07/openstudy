@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import glob
 import os
 import re
@@ -32,7 +31,7 @@ def extract_i18n_maps(js_path):
         + "sv: window.StudyApp.I18n._dictionaries ? window.StudyApp.I18n._dictionaries.sv : null }; "
         + "print(JSON.stringify(out));"
     )
-    res = subprocess.run([JSC, "-e", script], capture_output=True, text=True)
+    res = subprocess.run([JSC, "-e", script], capture_output=True, text=True, check=False)
     if res.returncode != 0:
         raise RuntimeError(f"jsc failed evaluating i18n.js: {res.stderr}\n{res.stdout}")
     import json
@@ -49,7 +48,7 @@ def check_js_syntax():
             code = f.read()
         import json
         probe = f"try {{ new Function({json.dumps(code)}); }} catch (e) {{ print(e); quit(1); }}"
-        res = subprocess.run([JSC, "-e", probe], capture_output=True, text=True)
+        res = subprocess.run([JSC, "-e", probe], capture_output=True, text=True, check=False)
         if res.returncode != 0:
             errors.append(f"{os.path.relpath(path, ROOT)}: {res.stderr or res.stdout}")
     return errors

@@ -983,6 +983,19 @@
       if (target !== 'results') state.viewingHistoryId = null;
       state.view = target;
       render();
+      var viewAnnouncementKeys = {
+        home: 'msg.viewHome',
+        create: 'msg.viewCreate',
+        study: 'msg.viewStudy',
+        results: 'msg.viewResults',
+        history: 'msg.viewHistory',
+        stats: 'msg.viewStats',
+        flashcards: 'msg.viewFlashcards',
+        cram: 'msg.viewCram'
+      };
+      if (viewAnnouncementKeys[target]) {
+        app.UI.announce(app.I18n.t(viewAnnouncementKeys[target]));
+      }
     },
 
     onOpenConnectAI: function (triggerEl) {

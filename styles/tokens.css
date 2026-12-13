@@ -29,15 +29,15 @@
   --ink-muted: #9CA3AF;
 
   /* Semantic Status & Card Top Stripes */
-  --status-ok: #166534;
-  --status-ok-bg: #ECFDF3;
-  --status-ok-border: #BBF7D0;
+  --status-ok: #059669;
+  --status-ok-bg: #ECFDF5;
+  --status-ok-border: #A7F3D0;
 
   --status-warn: #92400E;
   --status-warn-bg: #FFFBEB;
   --status-warn-border: #FDE68A;
 
-  --status-err: #991B1B;
+  --status-err: #DC2626;
   --status-err-bg: #FEF2F2;
   --status-err-border: #FECACA;
 
@@ -67,16 +67,16 @@
   --on-accent-muted: rgba(255, 255, 255, 0.82);
 
   /* Typography */
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --text-xs: clamp(0.75rem, 0.73rem + 0.1vw, 0.8125rem);
   --text-sm: clamp(0.875rem, 0.85rem + 0.12vw, 0.9375rem);
   --text-base: 1rem;
   --text-lg: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
   --text-xl: clamp(1.375rem, 1.25rem + 0.6vw, 1.625rem);
 
-  /* Layout & Spacing */
+  /* Layout & 8-Point Geometric Spatial Scale */
   --sidebar-width: 244px;
-  --sidebar-collapsed-width: 76px;
+  --sidebar-collapsed-width: 72px;
   --content-max: 1120px;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -85,25 +85,32 @@
   --space-5: 1.25rem;
   --space-6: 1.5rem;
   --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
 
-  /* Radii & Subtle Elevation Shadows */
-  --radius-sm: 8px;
-  --radius-md: 12px;
+  /* Radii & Cohesive Shadow System */
+  --radius-sm: 6px;
+  --radius-md: 10px;
   --radius-lg: 16px;
   --radius-xl: 20px;
   --radius-pill: 999px;
   --shadow-xs: 0 1px 2px rgba(17, 24, 39, 0.03);
-  --shadow-card: 0 1px 3px rgba(17, 24, 39, 0.04), 0 1px 2px rgba(17, 24, 39, 0.02);
-  --shadow-elevate-hover: 0 10px 22px -6px rgba(17, 24, 39, 0.08), 0 3px 8px -2px rgba(17, 24, 39, 0.04);
-  --shadow-btn: 0 1px 2px rgba(17, 24, 39, 0.06);
+  --shadow-sm: 0 1px 3px rgba(17, 24, 39, 0.05), 0 1px 2px rgba(17, 24, 39, 0.03);
+  --shadow-md: 0 10px 22px -6px rgba(17, 24, 39, 0.09), 0 3px 8px -2px rgba(17, 24, 39, 0.04);
+  --shadow-lg: 0 20px 50px rgba(17, 24, 39, 0.16);
+  --shadow-focus: 0 0 0 3px rgba(46, 81, 68, 0.25);
+  --shadow-card: var(--shadow-sm);
+  --shadow-elevate-hover: var(--shadow-md);
+  --shadow-btn: var(--shadow-xs);
   --shadow-btn-hover: 0 8px 16px -4px rgba(46, 81, 68, 0.22), 0 2px 6px -1px rgba(17, 24, 39, 0.06);
-  --shadow-panel: 0 1px 3px rgba(17, 24, 39, 0.03);
+  --shadow-panel: var(--shadow-xs);
   --shadow-accent-tile: 0 4px 10px -2px rgba(46, 81, 68, 0.25);
-  --shadow-modal: 0 20px 50px rgba(17, 24, 39, 0.16);
+  --shadow-modal: var(--shadow-lg);
   --shadow-drawer: 0 12px 32px rgba(17, 24, 39, 0.14);
   --backdrop-modal: rgba(17, 24, 39, 0.42);
   --backdrop-drawer: rgba(17, 24, 39, 0.35);
-  --focus-ring-soft: 0 0 0 3px rgba(46, 81, 68, 0.1);
+  --focus-ring-soft: var(--shadow-focus);
 
   /* Motion Identity (Corporate Archetype) */
   --ease-corporate: cubic-bezier(0.2, 0, 0, 1);
@@ -189,15 +196,19 @@ html[data-theme="dark"] {
   --on-accent-muted: rgba(255, 255, 255, 0.86);
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.34), 0 1px 2px rgba(0, 0, 0, 0.22);
-  --shadow-elevate-hover: 0 12px 24px -6px rgba(0, 0, 0, 0.48), 0 4px 10px -2px rgba(0, 0, 0, 0.32);
-  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.34), 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-md: 0 12px 24px -6px rgba(0, 0, 0, 0.48), 0 4px 10px -2px rgba(0, 0, 0, 0.32);
+  --shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.62);
+  --shadow-focus: 0 0 0 3px rgba(109, 211, 168, 0.28);
+  --shadow-card: var(--shadow-sm);
+  --shadow-elevate-hover: var(--shadow-md);
+  --shadow-btn: var(--shadow-xs);
   --shadow-btn-hover: 0 8px 18px -4px rgba(0, 0, 0, 0.48), 0 2px 6px -1px rgba(0, 0, 0, 0.32);
   --shadow-panel: 0 2px 6px rgba(0, 0, 0, 0.28);
   --shadow-accent-tile: 0 4px 12px -2px rgba(0, 0, 0, 0.42);
-  --shadow-modal: 0 24px 56px rgba(0, 0, 0, 0.62);
+  --shadow-modal: var(--shadow-lg);
   --shadow-drawer: 0 12px 32px rgba(0, 0, 0, 0.56);
   --backdrop-modal: rgba(5, 8, 12, 0.68);
   --backdrop-drawer: rgba(5, 8, 12, 0.62);
-  --focus-ring-soft: 0 0 0 3px rgba(109, 211, 168, 0.2);
+  --focus-ring-soft: var(--shadow-focus);
 }

@@ -287,7 +287,7 @@
   function clearAIConfig() { safeRemove(AI_CONFIG_KEY); }
 
   function normalizeConfig(cfg) {
-    var allowedCounts = [5, 8, 10, 12, 15];
+    var allowedCounts = [5, 8, 10, 12, 15, 20];
     var count = cfg && allowedCounts.indexOf(Number(cfg.questionCount)) !== -1
       ? Number(cfg.questionCount)
       : 10;
@@ -825,6 +825,29 @@
     var weeklyGoalPct = Math.min(100, Math.round((weeklyCount / target) * 100));
     var dueFlashcardsCount = getDueFlashcardCount(studySets);
 
+    var dayLabelKeys = [
+      'home.dayMon',
+      'home.dayTue',
+      'home.dayWed',
+      'home.dayThu',
+      'home.dayFri',
+      'home.daySat',
+      'home.daySun'
+    ];
+    var todayKey = toLocalDayKey(todayMidnight.getTime());
+    var weekStartDate = new Date(weekStart);
+    var weeklyDays = [];
+    for (var wd = 0; wd < 7; wd++) {
+      var dayDate = new Date(weekStartDate.getFullYear(), weekStartDate.getMonth(), weekStartDate.getDate() + wd);
+      var dayKey = toLocalDayKey(dayDate.getTime());
+      weeklyDays.push({
+        index: wd,
+        labelKey: dayLabelKeys[wd],
+        completed: Boolean(daySet[dayKey]),
+        isToday: dayKey === todayKey
+      });
+    }
+
     return {
       totalTests: totalTests,
       averageScore: averageScore,
@@ -833,6 +856,7 @@
       weeklyCount: weeklyCount,
       weeklyTarget: target,
       weeklyGoalPct: weeklyGoalPct,
+      weeklyDays: weeklyDays,
       topSubject: topSubject,
       latestWeakTopics: Object.keys(weakTopicSet),
       scoreTrend: scoreTrend,

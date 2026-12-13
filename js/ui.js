@@ -1025,7 +1025,7 @@
       return;
     }
     pill.textContent = t('study.timeLeft', { time: formatCountdownMs(remainingMs) });
-    if (remainingMs <= 60000) pill.classList.add('study-timer-pill--low');
+    if (remainingMs <= 120000) pill.classList.add('study-timer-pill--low');
     else pill.classList.remove('study-timer-pill--low');
   }
 
@@ -1282,7 +1282,15 @@
     }
 
     var textWrap = el('div');
-    textWrap.appendChild(el('p', 'activity-title', entry.exam.examTitle));
+    var titleRow = el('div', 'activity-title-row');
+    titleRow.appendChild(el('p', 'activity-title', entry.exam.examTitle));
+    var subjectLabel = (entry.config && entry.config.subject)
+      || (entry.exam && Array.isArray(entry.exam.topics) && entry.exam.topics[0])
+      || '';
+    if (subjectLabel) {
+      titleRow.appendChild(el('span', 'activity-subject-badge', subjectLabel));
+    }
+    textWrap.appendChild(titleRow);
     var pts = app.Grader.formatPoints(entry.summary.totalPoints);
     var maxPts = app.Grader.formatPoints(entry.summary.maxPoints);
     var correctStr = t('home.correctMeta', { pts: pts, max: maxPts });
@@ -1294,15 +1302,46 @@
     card.appendChild(left);
 
     var right = el('span', 'activity-arrow');
+    right.appendChild(el('span', 'activity-score-pill', pct + '%'));
     if (badgeOnRight) {
       right.appendChild(el('span', 'grade-badge ' + badgeTone, letter));
     } else {
+      right.appendChild(el('span', 'activity-review-pill', t('home.heroReviewPill')));
       right.appendChild(svgIcon(ICONS.arrowRight, 16));
     }
     card.appendChild(right);
 
     card.addEventListener('click', function () { handlers.onOpenHistoryEntry(entry.id); });
     return card;
+  }
+
+  function buildHeroMiniRing(answered, total) {
+    var ringWrap = el('div', 'hero-mini-ring');
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 44 44');
+    svg.setAttribute('aria-hidden', 'true');
+    var r = 18;
+    var circ = 2 * Math.PI * r;
+    var track = document.createElementNS(SVG_NS, 'circle');
+    track.setAttribute('class', 'hero-mini-ring-track');
+    track.setAttribute('cx', '22');
+    track.setAttribute('cy', '22');
+    track.setAttribute('r', String(r));
+    svg.appendChild(track);
+
+    var ratio = total > 0 ? Math.max(0, Math.min(1, answered / total)) : 0;
+    var arc = document.createElementNS(SVG_NS, 'circle');
+    arc.setAttribute('class', 'hero-mini-ring-arc');
+    arc.setAttribute('cx', '22');
+    arc.setAttribute('cy', '22');
+    arc.setAttribute('r', String(r));
+    arc.setAttribute('stroke-dasharray', circ.toFixed(2));
+    arc.setAttribute('stroke-dashoffset', (circ * (1 - ratio)).toFixed(2));
+    svg.appendChild(arc);
+
+    ringWrap.appendChild(svg);
+    ringWrap.appendChild(el('span', 'hero-mini-ring-text', answered + '/' + total));
+    return ringWrap;
   }
 
   function renderHomeView(vm, handlers) {
@@ -1349,16 +1388,14 @@
 
     var heroCard = el('section', 'review-prompt-card' + (!hasActiveSession && !hasDueCards && !hasWeakFocus ? ' hero-card--demo' : ''));
     var heroLeft = el('div', 'hero-notice-left');
-    var heroIcon = el('span', 'review-prompt-icon');
-    heroIcon.appendChild(svgIcon(hasDueCards ? ICONS.layers : hasWeakFocus ? ICONS.sparkle : ICONS.target, 20));
-    heroLeft.appendChild(heroIcon);
-
     var heroCopy = el('div');
     var heroActions = el('div', 'banner-actions-row');
 
     if (hasActiveSession) {
       var ansCount = Object.keys(vm.savedSession.answers || {}).length;
       var qTotal = vm.savedSession.exam.questions.length;
+      heroLeft.appendChild(buildHeroMiniRing(ansCount, qTotal));
+      heroCopy.appendChild(el('span', 'hero-eyebrow-pill', t('home.heroActiveBadge')));
       heroCopy.appendChild(el('h2', 'banner-title', t('home.resumeTitle')));
       heroCopy.appendChild(el('p', 'banner-sub', t('home.resumeDesc', {
         title: vm.savedSession.exam.examTitle,
@@ -1377,6 +1414,9 @@
       discBtn.addEventListener('click', handlers.onDiscardSession);
       heroActions.appendChild(discBtn);
     } else if (hasDueCards) {
+      var dueIcon = el('span', 'review-prompt-icon');
+      dueIcon.appendChild(svgIcon(ICONS.layers, 20));
+      heroLeft.appendChild(dueIcon);
       heroCopy.appendChild(el('h2', 'banner-title', t('home.dueCardsTitle', { count: stats.dueFlashcardsCount })));
       heroCopy.appendChild(el('p', 'banner-sub', t('home.dueCardsDesc')));
 
@@ -1391,9 +1431,19 @@
       createSecondary.addEventListener('click', function () { handlers.onNavigate('create'); });
       heroActions.appendChild(createSecondary);
     } else if (hasWeakFocus) {
-      var topicNames = stats.persistentWeakTopics.slice(0, 3).map(function (w) { return w.topicTag; }).join(', ');
+      var weakIcon = el('span', 'review-prompt-icon');
+      weakIcon.appendChild(svgIcon(ICONS.sparkle, 20));
+      heroLeft.appendChild(weakIcon);
+      var weakSlice = stats.persistentWeakTopics.slice(0, 3);
+      var topicNames = weakSlice.map(function (w) { return w.topicTag; }).join(', ');
+      heroCopy.appendChild(el('span', 'hero-eyebrow-pill', t('home.heroWeakBadge')));
       heroCopy.appendChild(el('h2', 'banner-title', t('home.heroWeakTitle')));
       heroCopy.appendChild(el('p', 'banner-sub', t('home.heroWeakDesc', { topics: topicNames })));
+      var conceptRow = el('div', 'hero-concept-pills');
+      weakSlice.forEach(function (w) {
+        conceptRow.appendChild(el('span', 'hero-concept-pill', w.topicTag + ' · ' + w.percentage + '%'));
+      });
+      heroCopy.appendChild(conceptRow);
 
       var drillCta = el('button', 'btn-primary', t('home.heroWeakBtn'));
       drillCta.type = 'button';
@@ -1406,6 +1456,9 @@
       newTestSec.addEventListener('click', function () { handlers.onNavigate('create'); });
       heroActions.appendChild(newTestSec);
     } else {
+      var demoIcon = el('span', 'review-prompt-icon');
+      demoIcon.appendChild(svgIcon(ICONS.target, 20));
+      heroLeft.appendChild(demoIcon);
       heroCopy.appendChild(el('h2', 'banner-title', t('home.demoTitle')));
       heroCopy.appendChild(el('p', 'banner-sub', t('home.demoDesc')));
 
@@ -1446,8 +1499,8 @@
     heroCard.appendChild(heroActions);
     stack.appendChild(heroCard);
 
-    // 3. 3-Column KPI Stat Cards (with inline Weekly Goal Control)
-    var kpiGrid = el('div', 'kpi-grid-3');
+    // 3. 4-Column KPI Stat Cards (Streak, Weekly Goal + 7-Day Tracker, Average Score, Next Exam)
+    var kpiGrid = el('div', 'kpi-grid-4');
 
     var streakCard = el('article', 'kpi-card kpi-card--orange');
     var sHead = el('div', 'kpi-card-head');
@@ -1502,8 +1555,37 @@
     gTrack.appendChild(gFill);
     gProgWrap.appendChild(gTrack);
     gProgWrap.appendChild(el('p', 'kpi-sub', t('home.weeklyPct', { pct: stats.weeklyGoalPct })));
+    if (Array.isArray(stats.weeklyDays) && stats.weeklyDays.length === 7) {
+      var daysRow = el('div', 'weekly-days-row');
+      stats.weeklyDays.forEach(function (dayItem) {
+        var dayCol = el('div', 'weekly-day-item');
+        var circleCls = 'weekly-day-circle' + (dayItem.completed ? ' weekly-day-circle--done' : dayItem.isToday ? ' weekly-day-circle--today' : '');
+        var circle = el('span', circleCls);
+        if (dayItem.completed) {
+          circle.appendChild(svgIcon(ICONS.check, 11));
+        }
+        dayCol.appendChild(circle);
+        dayCol.appendChild(el('span', 'weekly-day-label', t(dayItem.labelKey)));
+        daysRow.appendChild(dayCol);
+      });
+      gProgWrap.appendChild(daysRow);
+    }
     goalCard.appendChild(gProgWrap);
     kpiGrid.appendChild(goalCard);
+
+    var avgCard = el('article', 'kpi-card kpi-card--purple');
+    var aHead = el('div', 'kpi-card-head');
+    aHead.appendChild(el('span', 'kpi-label', t('home.avgScoreLabel')));
+    var aIcon = el('span', 'kpi-icon-circle kpi-icon-circle--purple');
+    aIcon.appendChild(svgIcon(ICONS.ribbon, 17));
+    aHead.appendChild(aIcon);
+    avgCard.appendChild(aHead);
+    avgCard.appendChild(el('p', 'kpi-value', stats.totalTests > 0 ? stats.averageScore + '%' : '—'));
+    var avgSub = stats.totalTests === 0 ? t('home.avgScoreEmpty')
+      : stats.averageScore >= 85 ? t('home.avgScoreStrong')
+      : stats.averageScore >= 65 ? t('home.avgScoreGood') : t('home.avgScoreImprove');
+    avgCard.appendChild(el('p', 'kpi-sub', avgSub));
+    kpiGrid.appendChild(avgCard);
 
     var nextCard = el('article', 'kpi-card kpi-card--blue');
     var nHead = el('div', 'kpi-card-head');
@@ -1889,6 +1971,14 @@
     dropzone.appendChild(el('p', 'dropzone-hint', t('create.dropHint')));
     notesCard.appendChild(dropzone);
 
+    function autoGrowTextarea(node) {
+      if (!node || typeof node.scrollHeight !== 'number' || typeof window.getComputedStyle !== 'function') return;
+      node.style.height = 'auto';
+      var nextH = Math.max(210, Math.min(440, node.scrollHeight));
+      node.style.height = nextH + 'px';
+    }
+    if (ta.value) autoGrowTextarea(ta);
+
     var metaRow = el('div', 'notes-meta-row');
     var countText = el('span');
     var hintText = el('span', 'length-warning');
@@ -1909,6 +1999,7 @@
     }
     updateMeta(state.notes);
     ta.addEventListener('input', function () {
+      autoGrowTextarea(ta);
       updateMeta(ta.value);
       handlers.onNotesInput(ta.value);
     });
@@ -2001,52 +2092,53 @@
     subjGroup.appendChild(subjInput);
     cfgCard.appendChild(subjGroup);
 
-    var row1 = el('div', 'form-grid-2');
     var diffGroup = el('div', 'field-group');
-    var diffLabel = el('label', 'field-label', t('create.difficultyLabel'));
-    diffLabel.setAttribute('for', 'create-diff-select');
-    diffGroup.appendChild(diffLabel);
-    var diffSelect = document.createElement('select');
-    diffSelect.id = 'create-diff-select';
-    diffSelect.className = 'create-select';
+    diffGroup.appendChild(el('span', 'field-label', t('create.difficultyLabel')));
+    var diffGrid = el('div', 'diff-pill-grid');
     [
-      { value: 'balanced', label: t('create.diffBalanced') },
-      { value: 'E', label: t('create.diffE') },
-      { value: 'C', label: t('create.diffC') },
-      { value: 'A', label: t('create.diffA') }
+      { value: 'balanced', badge: '≈', label: t('create.diffBalancedShort') },
+      { value: 'E', badge: 'E', label: t('create.diffEShort') },
+      { value: 'C', badge: 'C', label: t('create.diffCShort') },
+      { value: 'A', badge: 'A', label: t('create.diffAShort') }
     ].forEach(function (d) {
-      var opt = document.createElement('option');
-      opt.value = d.value;
-      opt.textContent = d.label;
-      if ((state.config.difficultyLevel || 'balanced') === d.value) opt.selected = true;
-      diffSelect.appendChild(opt);
+      var dOpt = el('label', 'diff-pill-option');
+      var dInp = document.createElement('input');
+      dInp.type = 'radio';
+      dInp.name = 'difficultyLevel';
+      dInp.value = d.value;
+      dInp.checked = (state.config.difficultyLevel || 'balanced') === d.value;
+      dInp.addEventListener('change', function () {
+        handlers.onConfigChange({ difficultyLevel: d.value });
+      });
+      var dLbl = el('span', 'diff-pill-label');
+      dLbl.appendChild(el('span', 'diff-badge-chip diff-badge-chip--' + d.value, d.badge));
+      dLbl.appendChild(el('span', '', d.label));
+      dOpt.appendChild(dInp);
+      dOpt.appendChild(dLbl);
+      diffGrid.appendChild(dOpt);
     });
-    diffSelect.addEventListener('change', function () {
-      handlers.onConfigChange({ difficultyLevel: diffSelect.value });
-    });
-    diffGroup.appendChild(diffSelect);
-    row1.appendChild(diffGroup);
+    diffGroup.appendChild(diffGrid);
+    cfgCard.appendChild(diffGroup);
 
     var countGroup = el('div', 'field-group');
-    var countLabel = el('label', 'field-label', t('create.countLabel'));
-    countLabel.setAttribute('for', 'create-count-select');
-    countGroup.appendChild(countLabel);
-    var countSelect = document.createElement('select');
-    countSelect.id = 'create-count-select';
-    countSelect.className = 'create-select';
-    [5, 8, 10, 12, 15].forEach(function (cnt) {
-      var opt = document.createElement('option');
-      opt.value = String(cnt);
-      opt.textContent = t('create.countOption', { count: cnt });
-      if (state.config.questionCount === cnt) opt.selected = true;
-      countSelect.appendChild(opt);
+    countGroup.appendChild(el('span', 'field-label', t('create.countLabel')));
+    var countGrid = el('div', 'seg-count-grid');
+    [5, 10, 15, 20].forEach(function (cnt) {
+      var cOpt = el('label', 'seg-pill-option');
+      var cInp = document.createElement('input');
+      cInp.type = 'radio';
+      cInp.name = 'questionCount';
+      cInp.value = String(cnt);
+      cInp.checked = Number(state.config.questionCount) === cnt;
+      cInp.addEventListener('change', function () {
+        handlers.onConfigChange({ questionCount: cnt });
+      });
+      cOpt.appendChild(cInp);
+      cOpt.appendChild(el('span', 'seg-pill-label', String(cnt)));
+      countGrid.appendChild(cOpt);
     });
-    countSelect.addEventListener('change', function () {
-      handlers.onConfigChange({ questionCount: Number(countSelect.value) });
-    });
-    countGroup.appendChild(countSelect);
-    row1.appendChild(countGroup);
-    cfgCard.appendChild(row1);
+    countGroup.appendChild(countGrid);
+    cfgCard.appendChild(countGroup);
 
     var row2 = el('div', 'form-grid-2');
     var levelGroup = el('div', 'field-group');
@@ -2267,6 +2359,7 @@
     updateSidebarNav('create');
 
     var frag = document.createDocumentFragment();
+    var hud = el('div', 'study-hud');
     var top = el('div', 'study-top-row');
     var titleWrap = el('div', 'study-title-wrap');
     if (state.isReDrill) {
@@ -2284,7 +2377,7 @@
     var topActions = el('div', 'study-top-actions');
     if (typeof state.timerEndsAt === 'number') {
       var rem = state.timerEndsAt - Date.now();
-      var timerPill = el('span', 'study-timer-pill' + (rem <= 60000 ? ' study-timer-pill--low' : ''),
+      var timerPill = el('span', 'study-timer-pill' + (rem <= 120000 ? ' study-timer-pill--low' : ''),
         rem > 0 ? t('study.timeLeft', { time: formatCountdownMs(rem) }) : t('study.timeUp'));
       timerPill.id = 'study-timer-pill';
       topActions.appendChild(timerPill);
@@ -2319,7 +2412,7 @@
     backBtn.addEventListener('click', handlers.onBackToNotes);
     topActions.appendChild(backBtn);
     top.appendChild(topActions);
-    frag.appendChild(top);
+    hud.appendChild(top);
 
     var progBlock = el('div', 'progress-block');
     var progMeta = el('div', 'progress-meta');
@@ -2352,7 +2445,8 @@
       navStrip.appendChild(dot);
     });
     progBlock.appendChild(navStrip);
-    frag.appendChild(progBlock);
+    hud.appendChild(progBlock);
+    frag.appendChild(hud);
 
     if (state.notesDrawerOpen && state.notes && state.notes.trim()) {
       var drawer = el('section', 'study-notes-drawer');
@@ -2650,6 +2744,26 @@
     svg.setAttribute('viewBox', '0 0 80 80');
     svg.setAttribute('aria-hidden', 'true');
 
+    if (percentage >= 80) {
+      var defs = document.createElementNS(SVG_NS, 'defs');
+      var grad = document.createElementNS(SVG_NS, 'linearGradient');
+      grad.setAttribute('id', 'score-ring-forest-grad');
+      grad.setAttribute('x1', '0%');
+      grad.setAttribute('y1', '0%');
+      grad.setAttribute('x2', '100%');
+      grad.setAttribute('y2', '100%');
+      var stop1 = document.createElementNS(SVG_NS, 'stop');
+      stop1.setAttribute('offset', '0%');
+      stop1.setAttribute('stop-color', '#2E5144');
+      var stop2 = document.createElementNS(SVG_NS, 'stop');
+      stop2.setAttribute('offset', '100%');
+      stop2.setAttribute('stop-color', '#059669');
+      grad.appendChild(stop1);
+      grad.appendChild(stop2);
+      defs.appendChild(grad);
+      svg.appendChild(defs);
+    }
+
     var r = 33;
     var circ = 2 * Math.PI * r;
     var track = document.createElementNS(SVG_NS, 'circle');
@@ -2662,12 +2776,25 @@
     var arcCls = 'score-ring-arc' + (percentage < 60 ? ' score-ring-arc--low' : percentage < 80 ? ' score-ring-arc--mid' : '');
     var arc = document.createElementNS(SVG_NS, 'circle');
     arc.setAttribute('class', arcCls);
+    if (percentage >= 80) {
+      arc.style.stroke = 'url(#score-ring-forest-grad)';
+    }
     arc.setAttribute('cx', '40');
     arc.setAttribute('cy', '40');
     arc.setAttribute('r', String(r));
     arc.setAttribute('stroke-dasharray', circ.toFixed(2));
     var targetOffset = circ * (1 - Math.max(0, Math.min(100, percentage)) / 100);
-    arc.setAttribute('stroke-dashoffset', targetOffset.toFixed(2));
+
+    var reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reducedMotion && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      arc.setAttribute('stroke-dashoffset', circ.toFixed(2));
+      window.requestAnimationFrame(function () {
+        arc.setAttribute('stroke-dashoffset', targetOffset.toFixed(2));
+      });
+    } else {
+      arc.setAttribute('stroke-dashoffset', targetOffset.toFixed(2));
+    }
     svg.appendChild(arc);
 
     wrap.appendChild(svg);
@@ -2711,6 +2838,12 @@
       max: app.Grader.formatPoints(summary.maxPoints)
     })));
     ptsCol.appendChild(el('p', 'view-subline', summary.percentage + '%'));
+    if (summary.percentage >= 80) {
+      var mBadge = el('span', 'milestone-badge');
+      mBadge.appendChild(svgIcon(ICONS.ribbon, 13));
+      mBadge.appendChild(el('span', '', t('results.milestoneBadge')));
+      ptsCol.appendChild(mBadge);
+    }
     badgeLine.appendChild(ptsCol);
     scoreWrap.appendChild(badgeLine);
     heroLeft.appendChild(scoreWrap);

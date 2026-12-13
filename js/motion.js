@@ -34,7 +34,10 @@
     '.fc-rating-btn',
     '.filter-pill',
     '.set-chip',
-    '.goal-step-btn'
+    '.goal-step-btn',
+    '.seg-pill-label',
+    '.diff-pill-label',
+    '.btn-ghost'
   ].join(',');
 
   function prefersReducedMotion() {
@@ -215,7 +218,7 @@
     if (!canAnimate(dialogEl)) return;
     var frames = SPRING_300_20.map(function (p, idx) {
       var y = (1 - p) * 10;
-      var s = 0.97 + p * 0.03;
+      var s = 0.95 + p * 0.05;
       return {
         opacity: idx === 0 ? 0 : Math.min(1, p * 1.4),
         transform: 'translate3d(0, ' + y.toFixed(2) + 'px, 0) scale(' + s.toFixed(4) + ')'

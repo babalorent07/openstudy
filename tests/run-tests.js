@@ -513,6 +513,7 @@
     function makeFakeNode(tag, id) {
       var listeners = {};
       var attrs = {};
+      var classSet = Object.create(null);
       var node = {
         tagName: String(tag || 'DIV').toUpperCase(),
         id: id || '',
@@ -545,7 +546,11 @@
         querySelectorAll: function () { return []; },
         showModal: function () { this.open = true; attrs.open = 'open'; },
         close: function () { this.open = false; delete attrs.open; },
-        classList: { add: function () {}, remove: function () {} }
+        classList: {
+          add: function (c) { classSet[c] = true; },
+          remove: function (c) { delete classSet[c]; },
+          contains: function (c) { return Boolean(classSet[c]); }
+        }
       };
       return node;
     }
@@ -890,6 +895,58 @@
     var retrieved = app.Storage.getStudySetById(set.id);
     assert(retrieved !== null, 'Set must be retrieved');
     assertEqual(retrieved.language, 'sv', 'Language sv must be retrieved from storage');
+  });
+
+  test('Thread 5: normalizeConfig allows 20 questions and computeStudyStats provides 7 weeklyDays', function () {
+    var cfg = app.Storage.normalizeConfig({ questionCount: 20 });
+    assertEqual(cfg.questionCount, 20, 'normalizeConfig must accept 20 questions');
+
+    var now = Date.now();
+    var stats = app.Storage.computeStudyStats([
+      {
+        id: 'h1',
+        completedAt: now,
+        exam: { examTitle: 'Bio', topics: ['Cells'] },
+        summary: { percentage: 85, topicMastery: [] }
+      }
+    ], 5, []);
+    assert(Array.isArray(stats.weeklyDays), 'weeklyDays must be an array');
+    assertEqual(stats.weeklyDays.length, 7, 'weeklyDays must contain 7 Mon-Sun days');
+    var todayDays = stats.weeklyDays.filter(function (d) { return d.isToday; });
+    assertEqual(todayDays.length, 1, 'Exactly one day must have isToday === true');
+    assertEqual(todayDays[0].completed, true, 'Today must be marked completed when test completed today');
+  });
+
+  test('Thread 5: updateStudyTimerDisplay marks low timer under 2 minutes', function () {
+    var pill = document.getElementById('study-timer-pill');
+    assert(pill !== null, 'study-timer-pill element must exist in test DOM');
+    app.UI.updateStudyTimerDisplay(110000);
+    assertEqual(pill.classList.contains('study-timer-pill--low'), true, '110s must trigger study-timer-pill--low');
+    app.UI.updateStudyTimerDisplay(150000);
+    assertEqual(pill.classList.contains('study-timer-pill--low'), false, '150s must clear study-timer-pill--low');
+  });
+
+  test('Thread 5: animateDialogOpen starts at scale(0.9500) and obeys reduced motion', function () {
+    var captured = null;
+    var fakeDlg = {
+      animate: function (frames, opts) {
+        captured = { frames: frames, opts: opts };
+        return {};
+      }
+    };
+    var prevMatchMedia = globalThis.window.matchMedia;
+    globalThis.window.matchMedia = function () { return { matches: false }; };
+    app.Motion.animateDialogOpen(fakeDlg);
+    assert(captured !== null, 'animateDialogOpen must call element.animate');
+    assertEqual(captured.opts.duration, 320);
+    assertEqual(captured.opts.easing, 'linear');
+    assert(captured.frames[0].transform.indexOf('scale(0.9500)') !== -1, 'Initial dialog scale must be 0.9500');
+
+    captured = null;
+    globalThis.window.matchMedia = function () { return { matches: true }; };
+    app.Motion.animateDialogOpen(fakeDlg);
+    assertEqual(captured, null, 'animateDialogOpen must skip animation when prefers-reduced-motion is reduce');
+    globalThis.window.matchMedia = prevMatchMedia;
   });
 
   print('Tests run: ' + (passed + failed) + ' | Passed: ' + passed + ' | Failed: ' + failed);
