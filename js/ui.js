@@ -31,6 +31,7 @@
   var lastFocusedBeforeNotesModal = null;
   var lastRenderedViewKey = '';
   var expandedProviderConfigs = {};
+  var aiTier2Expanded = false;
   var aiModalErrorState = { provider: null, message: '' };
   var resultsFilter = 'all';
 
@@ -101,6 +102,8 @@
     ],
     trend: [{ d: 'M3.5 16.5L9.5 10.5L13.5 14.5L20.5 7.5M15.5 7.5H20.5V12.5', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }],
     arrowRight: [{ d: 'M5 12H19M13.5 6.5L19 12L13.5 17.5', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }],
+    arrowLeft: [{ d: 'M19 12H5M10.5 6.5L5 12L10.5 17.5', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }],
+    bookmark: [{ d: 'M6.5 4.5H17.5V20L12 16.2L6.5 20V4.5Z', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }],
     book: [
       { d: 'M4.5 5.5C4.5 4.4 5.4 3.5 6.5 3.5H12V19.5H6.5C5.4 19.5 4.5 18.6 4.5 17.5V5.5Z', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' },
       { d: 'M19.5 5.5C19.5 4.4 18.6 3.5 17.5 3.5H12V19.5H17.5C18.6 19.5 19.5 18.6 19.5 17.5V5.5Z', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }
@@ -248,11 +251,23 @@
   }
 
   function updateSidebarNav(activeKey) {
+    var normalized = (activeKey === 'history' || activeKey === 'stats') ? 'progress' : activeKey;
+    if (!Array.isArray(els.navItems)) return;
     els.navItems.forEach(function (btn) {
       var key = btn.getAttribute('data-nav');
-      if (key === activeKey) btn.setAttribute('aria-current', 'page');
+      if (key === normalized) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     });
+  }
+
+  function setFocusMode(isFocus) {
+    var flag = Boolean(isFocus);
+    if (els.appShell) {
+      els.appShell.setAttribute('data-focus-mode', flag ? 'true' : 'false');
+    }
+    if (flag) {
+      setMobileDrawerOpen(false);
+    }
   }
 
   function syncSidebarTooltips(collapsed) {
@@ -293,9 +308,9 @@
   }
 
   function setMobileDrawerOpen(open) {
-    els.appShell.setAttribute('data-mobile-open', open ? 'true' : 'false');
-    els.mobileMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    els.sidebarBackdrop.hidden = !open;
+    if (els.appShell) els.appShell.setAttribute('data-mobile-open', open ? 'true' : 'false');
+    if (els.mobileMenuBtn) els.mobileMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (els.sidebarBackdrop) els.sidebarBackdrop.hidden = !open;
   }
 
   function updateAIStatus(config) {
@@ -373,6 +388,15 @@
       btn.setAttribute('title', ariaText);
     });
 
+    if (els.viewRoot && typeof els.viewRoot.querySelectorAll === 'function') {
+      var focusThemeBtns = els.viewRoot.querySelectorAll('.focus-theme-btn');
+      for (var fi = 0; fi < focusThemeBtns.length; fi++) {
+        focusThemeBtns[fi].replaceChildren(svgIcon(ICONS[iconKey], 16));
+        focusThemeBtns[fi].setAttribute('aria-label', ariaText);
+        focusThemeBtns[fi].setAttribute('title', ariaText);
+      }
+    }
+
     syncSidebarTooltips();
 
     return resolved;
@@ -438,7 +462,7 @@
     var displayName = getProviderDisplayName(provider);
     var isConfigOpen = Boolean(expandedProviderConfigs[provider]);
 
-    var card = el('section', 'ai-provider-card');
+    var card = el('section', 'ai-provider-card' + (provider === 'openrouter' ? ' ai-spotlight-card' : ''));
     card.setAttribute('data-provider', provider);
     card.setAttribute('data-active', isActive ? 'true' : 'false');
     card.setAttribute('data-configured', isConfigured ? 'true' : 'false');
@@ -551,7 +575,10 @@
     } else {
       if (provider === 'openrouter') {
         var oneClickBox = el('div', 'ai-provider-oneclick');
-        oneClickBox.appendChild(el('p', 'ai-oneclick-desc', t('modal.ai.oneClickDesc')));
+        var oneClickCopy = el('div');
+        oneClickCopy.appendChild(el('p', 'ai-oneclick-desc', t('modal.ai.oneClickDesc')));
+        oneClickCopy.appendChild(el('p', 'field-hint', t('modal.ai.spotlightSub')));
+        oneClickBox.appendChild(oneClickCopy);
         var orBtn = el('button', 'btn-primary ai-openrouter-btn', t('modal.ai.openRouterBtn'));
         orBtn.type = 'button';
         orBtn.disabled = !supported;
@@ -832,9 +859,34 @@
 
     if (els.aiProviderList) {
       var frag = document.createDocumentFragment();
-      app.Storage.PROVIDER_ORDER.forEach(function (provider) {
-        frag.appendChild(buildProviderCard(provider, aiState, supported));
-      });
+      var hasOpenRouter = app.Storage.PROVIDER_ORDER.indexOf('openrouter') !== -1;
+      if (hasOpenRouter) {
+        frag.appendChild(buildProviderCard('openrouter', aiState, supported));
+      }
+
+      var tier2Providers = app.Storage.PROVIDER_ORDER.filter(function (p) { return p !== 'openrouter'; });
+      if (tier2Providers.length > 0) {
+        var toggleBtn = el('button', 'btn-ghost btn-compact ai-tier2-toggle');
+        toggleBtn.type = 'button';
+        toggleBtn.setAttribute('aria-expanded', aiTier2Expanded ? 'true' : 'false');
+        toggleBtn.appendChild(el('span', '', aiTier2Expanded ? t('modal.ai.tier2ToggleHide') : t('modal.ai.tier2ToggleShow')));
+        toggleBtn.appendChild(svgIcon(aiTier2Expanded ? ICONS.chevronDown : ICONS.chevronRight, 14));
+        frag.appendChild(toggleBtn);
+
+        var tier2Panel = el('div', 'ai-tier2-panel');
+        tier2Panel.hidden = !aiTier2Expanded;
+        tier2Providers.forEach(function (provider) {
+          tier2Panel.appendChild(buildProviderCard(provider, aiState, supported));
+        });
+        frag.appendChild(tier2Panel);
+
+        toggleBtn.addEventListener('click', function () {
+          aiTier2Expanded = !aiTier2Expanded;
+          renderAIModalContent({ aiState: aiState });
+          var nextToggle = els.aiProviderList.querySelector('.ai-tier2-toggle');
+          if (nextToggle && typeof nextToggle.focus === 'function') nextToggle.focus();
+        });
+      }
       els.aiProviderList.replaceChildren(frag);
     }
 
@@ -860,6 +912,13 @@
     lastFocusedBeforeAIModal = (options && options.focusTrigger) || document.activeElement;
     expandedProviderConfigs = {};
     aiModalErrorState = { provider: null, message: '' };
+    var activeProv = aiState && aiState.activeProvider;
+    aiTier2Expanded = Boolean(
+      activeProv &&
+      activeProv !== 'openrouter' &&
+      aiState.providers &&
+      app.Storage.isProviderConfigured(activeProv, aiState.providers[activeProv])
+    );
 
     if (aiState.activeProvider === 'compatible' && app.Storage.isProviderConfigured('compatible', aiState.providers.compatible)) {
       expandedProviderConfigs.compatible = false;
@@ -1354,15 +1413,17 @@
 
     // 1. Greeting Header Lockup
     var greetRow = el('header', 'home-greeting-row');
+    var greetLeft = el('div', 'home-greeting-left');
     var greetTile = el('span', 'home-greeting-tile');
     greetTile.appendChild(svgIcon(ICONS.grid, 20));
-    greetRow.appendChild(greetTile);
+    greetLeft.appendChild(greetTile);
 
     var greetText = el('div');
     greetText.appendChild(el('p', 'home-date-eyebrow', formatGreetingHeaderDate()));
     greetText.appendChild(el('h1', 'home-greeting-title', getTimeOfDayGreeting(vm.userName)));
     greetText.appendChild(el('p', 'home-greeting-sub', t('home.subtitle')));
-    greetRow.appendChild(greetText);
+    greetLeft.appendChild(greetText);
+    greetRow.appendChild(greetLeft);
     stack.appendChild(greetRow);
 
     // Optional OpenRouter auth progress/success banner
@@ -1380,27 +1441,24 @@
       stack.appendChild(authOk);
     }
 
-    // 2. One Smart Adaptive Hero Card (Resume -> Due Flashcards -> Weak Topics -> 1-Click Demo / Onboarding)
-    var hasActiveSession = Boolean(vm.savedSession && vm.savedSession.view === 'study');
-    var hasDueCards = stats.dueFlashcardsCount > 0;
-    var weakTopicEntry = stats.persistentWeakTopics && stats.persistentWeakTopics.find(function (w) { return Boolean(w.latestHistoryId); });
-    var hasWeakFocus = Boolean(weakTopicEntry);
+    // 2. Action-First Bento Grid (65% Next Best Action / 35% Today's Pulse 2x2)
+    var bentoGrid = el('div', 'home-bento-grid');
+    var nextAction = app.Storage.resolveHomeNextAction(vm);
 
-    var heroCard = el('section', 'review-prompt-card' + (!hasActiveSession && !hasDueCards && !hasWeakFocus ? ' hero-card--demo' : ''));
-    var heroLeft = el('div', 'hero-notice-left');
+    var heroCard = el('section', 'home-hero-card' + (nextAction.kind === 'demo' ? ' hero-card--demo' : ''));
+    var heroTop = el('div', 'hero-top-row');
+    var heroLeft = el('div', 'hero-main-left');
     var heroCopy = el('div');
     var heroActions = el('div', 'banner-actions-row');
 
-    if (hasActiveSession) {
-      var ansCount = Object.keys(vm.savedSession.answers || {}).length;
-      var qTotal = vm.savedSession.exam.questions.length;
-      heroLeft.appendChild(buildHeroMiniRing(ansCount, qTotal));
+    if (nextAction.kind === 'resume') {
+      heroLeft.appendChild(buildHeroMiniRing(nextAction.answered, nextAction.total));
       heroCopy.appendChild(el('span', 'hero-eyebrow-pill', t('home.heroActiveBadge')));
       heroCopy.appendChild(el('h2', 'banner-title', t('home.resumeTitle')));
       heroCopy.appendChild(el('p', 'banner-sub', t('home.resumeDesc', {
-        title: vm.savedSession.exam.examTitle,
-        answered: ansCount,
-        total: qTotal
+        title: nextAction.title,
+        answered: nextAction.answered,
+        total: nextAction.total
       })));
 
       var resBtn = el('button', 'btn-primary', t('home.resumeBtn'));
@@ -1413,28 +1471,30 @@
       discBtn.type = 'button';
       discBtn.addEventListener('click', handlers.onDiscardSession);
       heroActions.appendChild(discBtn);
-    } else if (hasDueCards) {
-      var dueIcon = el('span', 'review-prompt-icon');
+    } else if (nextAction.kind === 'due_cards') {
+      var dueIcon = el('span', 'badge-tile badge-tile--purple');
       dueIcon.appendChild(svgIcon(ICONS.layers, 20));
       heroLeft.appendChild(dueIcon);
-      heroCopy.appendChild(el('h2', 'banner-title', t('home.dueCardsTitle', { count: stats.dueFlashcardsCount })));
+      heroCopy.appendChild(el('h2', 'banner-title', t('home.dueCardsTitle', { count: nextAction.dueCount })));
       heroCopy.appendChild(el('p', 'banner-sub', t('home.dueCardsDesc')));
 
       var fcBtn = el('button', 'btn-primary', t('home.dueCardsBtn'));
       fcBtn.type = 'button';
       fcBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
-      fcBtn.addEventListener('click', function () { handlers.onOpenFlashcards(null); });
+      fcBtn.addEventListener('click', function () { handlers.onOpenFlashcards(nextAction.setId || null); });
       heroActions.appendChild(fcBtn);
 
       var createSecondary = el('button', 'btn-secondary', t('home.focusDefaultBtn'));
       createSecondary.type = 'button';
       createSecondary.addEventListener('click', function () { handlers.onNavigate('create'); });
       heroActions.appendChild(createSecondary);
-    } else if (hasWeakFocus) {
-      var weakIcon = el('span', 'review-prompt-icon');
+    } else if (nextAction.kind === 'weak_topics') {
+      var weakIcon = el('span', 'badge-tile badge-tile--warm');
       weakIcon.appendChild(svgIcon(ICONS.sparkle, 20));
       heroLeft.appendChild(weakIcon);
-      var weakSlice = stats.persistentWeakTopics.slice(0, 3);
+      var weakSlice = (stats.persistentWeakTopics && stats.persistentWeakTopics.length > 0)
+        ? stats.persistentWeakTopics.slice(0, 3)
+        : [{ topicTag: nextAction.topicTag, percentage: nextAction.percentage }];
       var topicNames = weakSlice.map(function (w) { return w.topicTag; }).join(', ');
       heroCopy.appendChild(el('span', 'hero-eyebrow-pill', t('home.heroWeakBadge')));
       heroCopy.appendChild(el('h2', 'banner-title', t('home.heroWeakTitle')));
@@ -1448,7 +1508,13 @@
       var drillCta = el('button', 'btn-primary', t('home.heroWeakBtn'));
       drillCta.type = 'button';
       drillCta.appendChild(svgIcon(ICONS.arrowRight, 16));
-      drillCta.addEventListener('click', function () { handlers.onReDrillFromHistory(weakTopicEntry.latestHistoryId); });
+      drillCta.addEventListener('click', function () {
+        if (nextAction.historyId && handlers.onReDrillFromHistory) {
+          handlers.onReDrillFromHistory(nextAction.historyId);
+        } else {
+          handlers.onNavigate('create');
+        }
+      });
       heroActions.appendChild(drillCta);
 
       var newTestSec = el('button', 'btn-secondary', t('results.newTest'));
@@ -1456,9 +1522,10 @@
       newTestSec.addEventListener('click', function () { handlers.onNavigate('create'); });
       heroActions.appendChild(newTestSec);
     } else {
-      var demoIcon = el('span', 'review-prompt-icon');
+      var demoIcon = el('span', 'badge-tile badge-tile--green');
       demoIcon.appendChild(svgIcon(ICONS.target, 20));
       heroLeft.appendChild(demoIcon);
+      heroCopy.appendChild(el('span', 'hero-eyebrow-pill', t('home.demoQuickHint')));
       heroCopy.appendChild(el('h2', 'banner-title', t('home.demoTitle')));
       heroCopy.appendChild(el('p', 'banner-sub', t('home.demoDesc')));
 
@@ -1495,31 +1562,15 @@
     }
 
     heroLeft.appendChild(heroCopy);
-    heroCard.appendChild(heroLeft);
+    heroTop.appendChild(heroLeft);
+    heroCard.appendChild(heroTop);
     heroCard.appendChild(heroActions);
-    stack.appendChild(heroCard);
+    bentoGrid.appendChild(heroCard);
 
-    // 3. 4-Column KPI Stat Cards (Streak, Weekly Goal + 7-Day Tracker, Average Score, Next Exam)
-    var kpiGrid = el('div', 'kpi-grid-4');
-
-    var streakCard = el('article', 'kpi-card kpi-card--orange');
-    var sHead = el('div', 'kpi-card-head');
-    sHead.appendChild(el('span', 'kpi-label', t('home.streakLabel')));
-    var sIcon = el('span', 'kpi-icon-circle kpi-icon-circle--orange');
-    sIcon.appendChild(svgIcon(ICONS.flame, 17));
-    sHead.appendChild(sIcon);
-    streakCard.appendChild(sHead);
-    var streakText = stats.streakDays > 0
-      ? (stats.streakDays === 1 ? t('home.streakDay', { count: 1 }) : t('home.streakDays', { count: stats.streakDays }))
-      : t('home.streakStart');
-    streakCard.appendChild(el('p', 'kpi-value', streakText));
-    streakCard.appendChild(el('p', 'kpi-sub', stats.streakDays > 0 ? t('home.streakActiveSub') : t('home.streakEmptySub')));
-    kpiGrid.appendChild(streakCard);
-
-    var goalCard = el('article', 'kpi-card kpi-card--green');
-    var gHead = el('div', 'kpi-card-head');
-    gHead.appendChild(el('span', 'kpi-label', t('home.weeklyLabel')));
-    var gHeadRight = el('div', 'goal-head-right');
+    // Right: Today's Pulse 2x2 Card
+    var pulseCard = el('aside', 'pulse-card');
+    var pulseHead = el('div', 'pulse-card-head');
+    pulseHead.appendChild(el('h2', 'pulse-card-title', t('home.pulseTitle')));
     var stepper = el('div', 'goal-stepper');
     var decBtn = el('button', 'goal-step-btn', '−');
     decBtn.type = 'button';
@@ -1539,26 +1590,70 @@
     });
     stepper.appendChild(decBtn);
     stepper.appendChild(incBtn);
-    gHeadRight.appendChild(stepper);
-    var gIcon = el('span', 'kpi-icon-circle kpi-icon-circle--green');
-    gIcon.appendChild(svgIcon(ICONS.target, 17));
-    gHeadRight.appendChild(gIcon);
-    gHead.appendChild(gHeadRight);
-    goalCard.appendChild(gHead);
-    var gValRow = el('div', 'kpi-value-row');
-    gValRow.appendChild(el('span', 'kpi-value', String(stats.weeklyCount)));
-    gValRow.appendChild(el('span', 'kpi-unit', t('home.weeklyUnit', { target: stats.weeklyTarget })));
-    goalCard.appendChild(gValRow);
-    var gProgWrap = el('div');
-    var gTrack = el('div', 'kpi-progress-track');
-    var gFill = el('div', 'kpi-progress-fill');
-    gTrack.appendChild(gFill);
-    gProgWrap.appendChild(gTrack);
-    gProgWrap.appendChild(el('p', 'kpi-sub', t('home.weeklyPct', { pct: stats.weeklyGoalPct })));
+    pulseHead.appendChild(stepper);
+    pulseCard.appendChild(pulseHead);
+
+    var pulseGrid = el('div', 'pulse-grid');
+
+    // Tile 1: Streak
+    var tStreak = el('div', 'pulse-tile');
+    var tsHead = el('div', 'pulse-tile-head');
+    tsHead.appendChild(el('span', 'pulse-tile-label', t('home.streakLabel')));
+    tStreak.appendChild(tsHead);
+    var streakText = stats.streakDays > 0
+      ? (stats.streakDays === 1 ? t('home.streakDay', { count: 1 }) : t('home.streakDays', { count: stats.streakDays }))
+      : t('home.streakStart');
+    tStreak.appendChild(el('p', 'pulse-tile-value', streakText));
+    tStreak.appendChild(el('p', 'pulse-tile-sub', stats.streakDays > 0 ? t('home.streakActiveSub') : t('home.streakEmptySub')));
+    pulseGrid.appendChild(tStreak);
+
+    // Tile 2: Weekly Goal
+    var tGoal = el('div', 'pulse-tile');
+    var tgHead = el('div', 'pulse-tile-head');
+    tgHead.appendChild(el('span', 'pulse-tile-label', t('home.weeklyLabel')));
+    tGoal.appendChild(tgHead);
+    tGoal.appendChild(el('p', 'pulse-tile-value', stats.weeklyCount + ' ' + t('home.weeklyUnit', { target: stats.weeklyTarget })));
+    tGoal.appendChild(el('p', 'pulse-tile-sub', t('home.weeklyPct', { pct: stats.weeklyGoalPct })));
+    pulseGrid.appendChild(tGoal);
+
+    // Tile 3: Average Score
+    var tAvg = el('div', 'pulse-tile');
+    var taHead = el('div', 'pulse-tile-head');
+    taHead.appendChild(el('span', 'pulse-tile-label', t('home.avgScoreLabel')));
+    tAvg.appendChild(taHead);
+    tAvg.appendChild(el('p', 'pulse-tile-value', stats.totalTests > 0 ? stats.averageScore + '%' : '—'));
+    var avgSub = stats.totalTests === 0 ? t('home.avgScoreEmpty')
+      : stats.averageScore >= 85 ? t('home.avgScoreStrong')
+      : stats.averageScore >= 65 ? t('home.avgScoreGood') : t('home.avgScoreImprove');
+    tAvg.appendChild(el('p', 'pulse-tile-sub', avgSub));
+    pulseGrid.appendChild(tAvg);
+
+    // Tile 4: Next Exam
+    var tNext = el('div', 'pulse-tile');
+    var tnHead = el('div', 'pulse-tile-head');
+    tnHead.appendChild(el('span', 'pulse-tile-label', t('home.nextExamLabel')));
+    tNext.appendChild(tnHead);
+    if (vm.plannedExam) {
+      tNext.appendChild(el('p', 'pulse-tile-value', formatPlannedCountdown(vm.plannedExam.date)));
+      var planEdit = el('button', 'kpi-link-btn', vm.plannedExam.title + ' · ' + t('home.nextExamChange'));
+      planEdit.type = 'button';
+      planEdit.addEventListener('click', function () { handlers.onOpenPlanExam(planEdit); });
+      tNext.appendChild(planEdit);
+    } else {
+      tNext.appendChild(el('p', 'pulse-tile-value', t('home.nextExamNone')));
+      var planAdd = el('button', 'kpi-link-btn', t('home.nextExamPlan'));
+      planAdd.type = 'button';
+      planAdd.addEventListener('click', function () { handlers.onOpenPlanExam(planAdd); });
+      tNext.appendChild(planAdd);
+    }
+    pulseGrid.appendChild(tNext);
+
+    pulseCard.appendChild(pulseGrid);
+
     if (Array.isArray(stats.weeklyDays) && stats.weeklyDays.length === 7) {
       var daysRow = el('div', 'weekly-days-row');
       stats.weeklyDays.forEach(function (dayItem) {
-        var dayCol = el('div', 'weekly-day-item');
+        var dayCol = el('div', 'weekly-day-item' + (dayItem.isToday ? ' weekly-day-item--today' : ''));
         var circleCls = 'weekly-day-circle' + (dayItem.completed ? ' weekly-day-circle--done' : dayItem.isToday ? ' weekly-day-circle--today' : '');
         var circle = el('span', circleCls);
         if (dayItem.completed) {
@@ -1568,121 +1663,313 @@
         dayCol.appendChild(el('span', 'weekly-day-label', t(dayItem.labelKey)));
         daysRow.appendChild(dayCol);
       });
-      gProgWrap.appendChild(daysRow);
+      pulseCard.appendChild(daysRow);
     }
-    goalCard.appendChild(gProgWrap);
-    kpiGrid.appendChild(goalCard);
 
-    var avgCard = el('article', 'kpi-card kpi-card--purple');
-    var aHead = el('div', 'kpi-card-head');
-    aHead.appendChild(el('span', 'kpi-label', t('home.avgScoreLabel')));
-    var aIcon = el('span', 'kpi-icon-circle kpi-icon-circle--purple');
-    aIcon.appendChild(svgIcon(ICONS.ribbon, 17));
-    aHead.appendChild(aIcon);
-    avgCard.appendChild(aHead);
-    avgCard.appendChild(el('p', 'kpi-value', stats.totalTests > 0 ? stats.averageScore + '%' : '—'));
-    var avgSub = stats.totalTests === 0 ? t('home.avgScoreEmpty')
-      : stats.averageScore >= 85 ? t('home.avgScoreStrong')
-      : stats.averageScore >= 65 ? t('home.avgScoreGood') : t('home.avgScoreImprove');
-    avgCard.appendChild(el('p', 'kpi-sub', avgSub));
-    kpiGrid.appendChild(avgCard);
+    bentoGrid.appendChild(pulseCard);
+    stack.appendChild(bentoGrid);
 
-    var nextCard = el('article', 'kpi-card kpi-card--blue');
-    var nHead = el('div', 'kpi-card-head');
-    nHead.appendChild(el('span', 'kpi-label', t('home.nextExamLabel')));
-    var nIcon = el('span', 'kpi-icon-circle kpi-icon-circle--blue');
-    nIcon.appendChild(svgIcon(ICONS.calendar, 17));
-    nHead.appendChild(nIcon);
-    nextCard.appendChild(nHead);
-    if (vm.plannedExam) {
-      nextCard.appendChild(el('p', 'kpi-value kpi-value--compact', vm.plannedExam.title));
-      var planEdit = el('button', 'kpi-link-btn', t('home.nextExamEdit', { when: formatPlannedCountdown(vm.plannedExam.date) }));
-      planEdit.type = 'button';
-      planEdit.addEventListener('click', function () { handlers.onOpenPlanExam(planEdit); });
-      nextCard.appendChild(planEdit);
-    } else {
-      nextCard.appendChild(el('p', 'kpi-value kpi-value--compact', t('home.nextExamNone')));
-      var planAdd = el('button', 'kpi-link-btn', t('home.nextExamPlan'));
-      planAdd.type = 'button';
-      planAdd.addEventListener('click', function () { handlers.onOpenPlanExam(planAdd); });
-      nextCard.appendChild(planAdd);
-    }
-    kpiGrid.appendChild(nextCard);
-    stack.appendChild(kpiGrid);
+    // 3. Quick Continue / Recent Sets
+    var sets = Array.isArray(vm.studySets) ? vm.studySets : [];
+    var recHead = el('div', 'section-header-row');
+    var recTitle = el('h2', 'section-heading-group');
+    recTitle.appendChild(svgIcon(ICONS.book, 18));
+    recTitle.appendChild(el('span', '', sets.length > 0 ? t('home.recentSetsTitle') : t('home.recentTitle')));
+    recHead.appendChild(recTitle);
 
-    // 4. Quick Actions Row
-    var quickGrid = el('div', 'quick-grid-3');
+    var libLink = el('button', 'btn-ghost', sets.length > 0 ? t('home.manageLibrary') : t('home.viewAll'));
+    libLink.type = 'button';
+    libLink.addEventListener('click', function () {
+      handlers.onNavigate(sets.length > 0 ? 'library' : 'history');
+    });
+    recHead.appendChild(libLink);
+    stack.appendChild(recHead);
 
-    var qCreate = el('button', 'quick-card quick-card--primary');
-    qCreate.type = 'button';
-    var qCreateTile = el('span', 'badge-tile badge-tile--dark');
-    qCreateTile.appendChild(svgIcon(ICONS.plus, 18));
-    qCreate.appendChild(qCreateTile);
-    var qCreateText = el('span');
-    qCreateText.appendChild(el('span', 'quick-card-title', t('home.quickCreateTitle')));
-    qCreateText.appendChild(el('span', 'quick-card-sub', t('home.quickCreateSub')));
-    qCreate.appendChild(qCreateText);
-    qCreate.addEventListener('click', function () { handlers.onNavigate('create'); });
-    quickGrid.appendChild(qCreate);
+    if (sets.length > 0) {
+      var setsList = el('div', 'recent-sets-list');
+      var nowMs = Date.now();
+      sets.slice(0, 4).forEach(function (s) {
+        var row = el('article', 'recent-set-row');
+        var main = el('div', 'recent-set-main');
+        var tile = el('span', 'badge-tile badge-tile--green');
+        tile.appendChild(svgIcon(ICONS.book, 18));
+        main.appendChild(tile);
 
-    var qFlash = el('button', 'quick-card');
-    qFlash.type = 'button';
-    var qFlashTile = el('span', 'badge-tile badge-tile--purple');
-    qFlashTile.appendChild(svgIcon(ICONS.layers, 18));
-    qFlash.appendChild(qFlashTile);
-    var qFlashText = el('span');
-    qFlashText.appendChild(el('span', 'quick-card-title', t('home.quickFlashcardsTitle')));
-    qFlashText.appendChild(el('span', 'quick-card-sub', t('home.quickFlashcardsSub')));
-    qFlash.appendChild(qFlashText);
-    qFlash.addEventListener('click', function () { handlers.onOpenFlashcards(null); });
-    quickGrid.appendChild(qFlash);
+        var info = el('div');
+        var titleRow = el('div', 'activity-title-row');
+        titleRow.appendChild(el('p', 'activity-title', s.title));
+        if (s.subject) {
+          titleRow.appendChild(el('span', 'activity-subject-badge', s.subject));
+        }
+        info.appendChild(titleRow);
 
-    var qStats = el('button', 'quick-card');
-    qStats.type = 'button';
-    var qStatsTile = el('span', 'badge-tile badge-tile--green');
-    qStatsTile.appendChild(svgIcon(ICONS.chart, 18));
-    qStats.appendChild(qStatsTile);
-    var qStatsText = el('span');
-    qStatsText.appendChild(el('span', 'quick-card-title', t('home.quickStatsTitle')));
-    qStatsText.appendChild(el('span', 'quick-card-sub', t('home.quickStatsSub')));
-    qStats.appendChild(qStatsText);
-    qStats.addEventListener('click', function () { handlers.onNavigate('stats'); });
-    quickGrid.appendChild(qStats);
+        var cards = Array.isArray(s.flashcards) ? s.flashcards : [];
+        var dueCount = cards.filter(function (c) { return typeof c.dueAt !== 'number' || c.dueAt <= nowMs; }).length;
+        var metaParts = [];
+        if (dueCount > 0) metaParts.push(t('home.recentSetDue', { count: dueCount }));
+        else if (cards.length > 0) metaParts.push(t('home.recentSetCards', { count: cards.length }));
+        else metaParts.push(t('home.recentSetReady'));
+        if (s.updatedAt) metaParts.push(formatDateLabel(s.updatedAt));
+        info.appendChild(el('p', 'activity-meta', metaParts.join(' · ')));
+        main.appendChild(info);
+        row.appendChild(main);
 
-    stack.appendChild(quickGrid);
+        var chips = el('div', 'recent-set-chips');
+        var testChip = el('button', 'chip-action chip-action--primary');
+        testChip.type = 'button';
+        testChip.appendChild(svgIcon(ICONS.sparkle, 13));
+        testChip.appendChild(el('span', '', t('home.chipTest')));
+        testChip.addEventListener('click', function () { handlers.onLaunchFromLibrary(s.id, 'test'); });
+        chips.appendChild(testChip);
 
-    // 5. Recent Activity Section (capped at 3 on Home for clean 1366x768 fit)
-    var actHead = el('div', 'section-header-row');
-    var actTitle = el('h2', 'section-heading-group');
-    actTitle.appendChild(svgIcon(ICONS.trend, 18));
-    actTitle.appendChild(el('span', '', t('home.recentTitle')));
-    actHead.appendChild(actTitle);
+        var cardsChip = el('button', 'chip-action');
+        cardsChip.type = 'button';
+        cardsChip.appendChild(svgIcon(ICONS.layers, 13));
+        cardsChip.appendChild(el('span', '', t('home.chipCards')));
+        cardsChip.addEventListener('click', function () { handlers.onLaunchFromLibrary(s.id, 'cards'); });
+        chips.appendChild(cardsChip);
 
-    if (vm.history.length > 0) {
-      var viewAllBtn = el('button', 'btn-ghost', t('home.viewAll'));
-      viewAllBtn.type = 'button';
-      viewAllBtn.addEventListener('click', function () { handlers.onNavigate('history'); });
-      actHead.appendChild(viewAllBtn);
-    }
-    stack.appendChild(actHead);
+        var cramChip = el('button', 'chip-action');
+        cramChip.type = 'button';
+        cramChip.appendChild(svgIcon(ICONS.doc, 13));
+        cramChip.appendChild(el('span', '', t('home.chipCram')));
+        cramChip.addEventListener('click', function () { handlers.onLaunchFromLibrary(s.id, 'cram'); });
+        chips.appendChild(cramChip);
 
-    var actList = el('div', 'activity-list');
-    if (vm.history.length === 0) {
-      var empty = el('div', 'empty-state-card');
-      empty.appendChild(el('p', 'banner-title', t('home.emptyTitle')));
-      empty.appendChild(el('p', 'banner-sub', t('home.emptySub')));
-      actList.appendChild(empty);
-    } else {
+        row.appendChild(chips);
+        setsList.appendChild(row);
+      });
+      stack.appendChild(setsList);
+    } else if (vm.history.length > 0) {
+      var actList = el('div', 'activity-list');
       vm.history.slice(0, 3).forEach(function (entry) {
         actList.appendChild(buildActivityCard(entry, handlers, false));
       });
+      stack.appendChild(actList);
+    } else {
+      var empty = el('div', 'empty-state-card');
+      empty.appendChild(el('p', 'banner-title', t('home.emptyTitle')));
+      empty.appendChild(el('p', 'banner-sub', t('home.emptySub')));
+      stack.appendChild(empty);
     }
-    stack.appendChild(actList);
 
     frag.appendChild(stack);
     els.viewRoot.replaceChildren(frag);
-    app.Motion.animateProgressFill(gFill, stats.weeklyCount / stats.weeklyTarget);
-    applyViewTransition('home', '.review-prompt-card, .kpi-card, .quick-card');
+    applyViewTransition('home', '.home-hero-card, .pulse-card, .recent-set-row');
+  }
+
+  function buildLibraryBody(vm, appState, handlers) {
+    var sets = Array.isArray(vm.studySets) ? vm.studySets : [];
+    var query = (appState && appState.libraryQuery) || '';
+    var subject = (appState && appState.librarySubject) || 'all';
+    var filtered = app.Storage.filterStudySets(sets, query, subject);
+
+    var selectedId = appState && appState.librarySelectedSetId;
+    var selectedSet = filtered.find(function (s) { return s.id === selectedId; }) || filtered[0] || null;
+
+    var layout = el('div', 'library-layout');
+
+    if (sets.length === 0) {
+      var empty = el('div', 'empty-state-card');
+      empty.appendChild(el('p', 'banner-title', t('library.emptyTitle')));
+      empty.appendChild(el('p', 'banner-sub', t('library.emptySub')));
+      var createBtn = el('button', 'btn-primary', t('library.newSetBtn'));
+      createBtn.type = 'button';
+      createBtn.addEventListener('click', function () { handlers.onNavigate('create'); });
+      empty.appendChild(createBtn);
+      return empty;
+    }
+
+    if (filtered.length === 0) {
+      var noMatch = el('div', 'empty-state-card');
+      noMatch.appendChild(el('p', 'banner-sub', t('library.noMatch')));
+      return noMatch;
+    }
+
+    var cardsGrid = el('div', 'library-cards-grid');
+    var nowMs = Date.now();
+    filtered.forEach(function (s) {
+      var isSelected = Boolean(selectedSet && selectedSet.id === s.id);
+      var card = el('button', 'library-card');
+      card.type = 'button';
+      if (isSelected) card.setAttribute('aria-current', 'true');
+      card.addEventListener('click', function () {
+        if (handlers.onSelectLibrarySet) handlers.onSelectLibrarySet(s.id);
+      });
+
+      var top = el('div');
+      top.appendChild(el('p', 'activity-title', s.title));
+      var meta = (s.subject || t('library.noSubject')) + (s.updatedAt ? ' · ' + formatDateLabel(s.updatedAt) : '');
+      top.appendChild(el('p', 'activity-meta', meta));
+      card.appendChild(top);
+
+      var badges = el('div', 'library-card-badges');
+      var cards = Array.isArray(s.flashcards) ? s.flashcards : [];
+      var dueCount = cards.filter(function (c) { return typeof c.dueAt !== 'number' || c.dueAt <= nowMs; }).length;
+      if (dueCount > 0) {
+        badges.appendChild(el('span', 'status-badge status-badge--weak', t('home.recentSetDue', { count: dueCount })));
+      } else if (cards.length > 0) {
+        badges.appendChild(el('span', 'topic-chip', t('library.cardCount', { count: cards.length })));
+      }
+      if (s.cramSheet) {
+        badges.appendChild(el('span', 'activity-subject-badge', t('library.cramReady')));
+      }
+      card.appendChild(badges);
+      cardsGrid.appendChild(card);
+    });
+    layout.appendChild(cardsGrid);
+
+    var detail = el('aside', 'library-detail-panel');
+    if (!selectedSet) {
+      detail.appendChild(el('p', 'banner-title', t('library.selectPromptTitle')));
+      detail.appendChild(el('p', 'banner-sub', t('library.selectPromptSub')));
+    } else {
+      var dHead = el('div', 'library-detail-head');
+      var dTitleWrap = el('div');
+      dTitleWrap.appendChild(el('h2', 'banner-title', selectedSet.title));
+      dTitleWrap.appendChild(el('p', 'activity-meta', (selectedSet.subject || t('library.noSubject')) + (selectedSet.updatedAt ? ' · ' + formatDateLabel(selectedSet.updatedAt) : '')));
+      dHead.appendChild(dTitleWrap);
+
+      var delBtn = el('button', 'btn-danger-ghost btn-compact', t('history.remove'));
+      delBtn.type = 'button';
+      delBtn.addEventListener('click', function () {
+        if (handlers.onDeleteStudySet) handlers.onDeleteStudySet(selectedSet.id);
+      });
+      dHead.appendChild(delBtn);
+      detail.appendChild(dHead);
+
+      var notesLbl = el('label', 'field-label', t('library.notesLabel'));
+      var notesArea = el('textarea', 'create-notes-textarea');
+      notesArea.rows = 8;
+      notesArea.value = selectedSet.notes || '';
+      notesLbl.appendChild(notesArea);
+      detail.appendChild(notesLbl);
+
+      var editRow = el('div', 'banner-actions-row');
+      var saveNotesBtn = el('button', 'btn-secondary btn-compact library-save-notes-btn', t('library.saveNotesBtn'));
+      saveNotesBtn.type = 'button';
+      saveNotesBtn.addEventListener('click', function () {
+        if (handlers.onSaveLibrarySetNotes) {
+          handlers.onSaveLibrarySetNotes(selectedSet.id, { notes: notesArea.value });
+        }
+      });
+      editRow.appendChild(saveNotesBtn);
+
+      var openStudioBtn = el('button', 'btn-ghost', t('library.openInStudio'));
+      openStudioBtn.type = 'button';
+      openStudioBtn.addEventListener('click', function () {
+        if (handlers.onSelectStudySet) handlers.onSelectStudySet(selectedSet.id);
+        handlers.onNavigate('create');
+      });
+      editRow.appendChild(openStudioBtn);
+      detail.appendChild(editRow);
+
+      var launchRow = el('div', 'library-detail-actions');
+      var lTest = el('button', 'btn-primary btn-compact', t('library.launchTest'));
+      lTest.type = 'button';
+      lTest.addEventListener('click', function () { handlers.onLaunchFromLibrary(selectedSet.id, 'test'); });
+      launchRow.appendChild(lTest);
+
+      var lCards = el('button', 'btn-secondary btn-compact', t('library.launchCards'));
+      lCards.type = 'button';
+      lCards.addEventListener('click', function () { handlers.onLaunchFromLibrary(selectedSet.id, 'cards'); });
+      launchRow.appendChild(lCards);
+
+      var lCram = el('button', 'btn-secondary btn-compact', t('library.launchCram'));
+      lCram.type = 'button';
+      lCram.addEventListener('click', function () { handlers.onLaunchFromLibrary(selectedSet.id, 'cram'); });
+      launchRow.appendChild(lCram);
+
+      detail.appendChild(launchRow);
+    }
+    layout.appendChild(detail);
+    return layout;
+  }
+
+  function updateLibraryResultsInPlace(vm, appState, handlers) {
+    if (!els.viewRoot) return;
+    var slot = els.viewRoot.querySelector('.library-results-slot');
+    if (!slot) {
+      renderLibraryView(vm, appState, handlers);
+      return;
+    }
+    slot.replaceChildren(buildLibraryBody(vm, appState, handlers));
+  }
+
+  function renderLibraryView(vm, appState, handlers) {
+    setDocumentTitle(t('title.library'));
+    updateSidebarNav('library');
+
+    var sets = Array.isArray(vm.studySets) ? vm.studySets : [];
+    var query = (appState && appState.libraryQuery) || '';
+    var activeSubject = (appState && appState.librarySubject) || 'all';
+    var subjects = app.Storage.getUniqueSubjects(sets, vm.history || []);
+
+    var frag = document.createDocumentFragment();
+    var stack = el('div', 'dashboard-stack');
+
+    var head = el('div', 'page-header-row');
+    var lockup = el('div', 'page-title-lockup');
+    var tile = el('span', 'badge-tile badge-tile--green');
+    tile.appendChild(svgIcon(ICONS.book, 20));
+    lockup.appendChild(tile);
+    var tCol = el('div');
+    tCol.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', t('library.eyebrow')));
+    tCol.appendChild(el('h1', 'view-heading', t('library.title')));
+    tCol.appendChild(el('p', 'view-subline', t('library.sub')));
+    lockup.appendChild(tCol);
+    head.appendChild(lockup);
+
+    var newBtn = el('button', 'btn-primary', t('library.newSetBtn'));
+    newBtn.type = 'button';
+    newBtn.appendChild(svgIcon(ICONS.plus, 16));
+    newBtn.addEventListener('click', function () { handlers.onNavigate('create'); });
+    head.appendChild(newBtn);
+    stack.appendChild(head);
+
+    var toolbar = el('div', 'library-toolbar');
+    var searchWrap = el('div', 'library-search-wrap');
+    var searchInp = el('input', 'text-input');
+    searchInp.type = 'search';
+    searchInp.placeholder = t('library.searchPlaceholder');
+    searchInp.setAttribute('aria-label', t('library.searchPlaceholder'));
+    searchInp.value = query;
+    searchInp.addEventListener('input', function () {
+      if (handlers.onLibraryFilterChange) {
+        handlers.onLibraryFilterChange({ query: searchInp.value, rerenderFull: false });
+      }
+    });
+    searchWrap.appendChild(searchInp);
+    toolbar.appendChild(searchWrap);
+
+    var pills = el('div', 'filter-pills-row');
+    var allBtn = el('button', 'filter-pill', t('library.filterAll'));
+    allBtn.type = 'button';
+    allBtn.setAttribute('aria-pressed', activeSubject === 'all' ? 'true' : 'false');
+    allBtn.addEventListener('click', function () {
+      if (handlers.onLibraryFilterChange) handlers.onLibraryFilterChange({ subject: 'all', rerenderFull: true });
+    });
+    pills.appendChild(allBtn);
+
+    subjects.forEach(function (subj) {
+      var sb = el('button', 'filter-pill', subj);
+      sb.type = 'button';
+      sb.setAttribute('aria-pressed', activeSubject.toLowerCase() === subj.toLowerCase() ? 'true' : 'false');
+      sb.addEventListener('click', function () {
+        if (handlers.onLibraryFilterChange) handlers.onLibraryFilterChange({ subject: subj, rerenderFull: true });
+      });
+      pills.appendChild(sb);
+    });
+    toolbar.appendChild(pills);
+    stack.appendChild(toolbar);
+
+    var slot = el('div', 'library-results-slot');
+    slot.appendChild(buildLibraryBody(vm, appState, handlers));
+    stack.appendChild(slot);
+
+    frag.appendChild(stack);
+    els.viewRoot.replaceChildren(frag);
+    applyViewTransition('library', '.library-card');
   }
 
   function populateGradeSelect(selectEl, schoolLevel, selectedGrade) {
@@ -1714,6 +2001,14 @@
   function renderCreateView(state, handlers) {
     setDocumentTitle(t('title.create'));
     updateSidebarNav('create');
+
+    var outputFormat = state.studioOutputFormat === 'cards' || state.studioOutputFormat === 'cram'
+      ? state.studioOutputFormat
+      : 'test';
+    var studySets = Array.isArray(state.studySets) ? state.studySets : [];
+    var activeSet = state.activeSetId
+      ? studySets.find(function (s) { return s.id === state.activeSetId; }) || null
+      : null;
 
     var frag = document.createDocumentFragment();
 
@@ -1795,34 +2090,35 @@
       wideWrap.appendChild(alertStrip);
     }
 
-    // Saved Study Sets Library Bar
-    var setsBar = el('section', 'study-sets-bar');
-    var setsLeft = el('div', 'study-sets-chips');
-    setsLeft.appendChild(el('span', 'kpi-label', t('create.setsTitle')));
-    var studySets = Array.isArray(state.studySets) ? state.studySets : [];
-    if (studySets.length === 0) {
-      setsLeft.appendChild(el('span', 'field-hint', t('create.setsEmpty')));
-    } else {
-      studySets.forEach(function (setItem) {
-        var wrap = el('span', 'set-chip-wrap');
-        wrap.setAttribute('data-active', state.activeSetId === setItem.id ? 'true' : 'false');
-        var chip = el('button', 'set-chip', setItem.title);
-        chip.type = 'button';
-        chip.addEventListener('click', function () { handlers.onSelectStudySet(setItem.id); });
-        wrap.appendChild(chip);
+    // Studio Layout: Distraction-Free Source Canvas (Left) + Docked 3-Step Inspector (Right)
+    var grid = el('div', 'create-studio-grid');
 
-        var del = el('button', 'set-chip-del', '×');
-        del.type = 'button';
-        del.setAttribute('aria-label', t('create.deleteSetAria', { title: setItem.title }));
-        del.addEventListener('click', function (e) {
-          e.stopPropagation();
-          handlers.onDeleteStudySet(setItem.id);
-        });
-        wrap.appendChild(del);
-        setsLeft.appendChild(wrap);
-      });
-    }
-    setsBar.appendChild(setsLeft);
+    // LEFT COLUMN: Subject + Save to Library + Upload + Dropzone
+    var notesCard = el('section', 'create-panel-card');
+    var cardHead = el('h2', 'create-card-heading');
+    var cardHeadIcon = el('span', 'create-card-heading-icon');
+    cardHeadIcon.appendChild(svgIcon(ICONS.doc, 20));
+    cardHead.appendChild(cardHeadIcon);
+    cardHead.appendChild(el('span', '', t('create.materialLabel')));
+    notesCard.appendChild(cardHead);
+
+    var canvasTopRow = el('div', 'create-canvas-top-row');
+    var subjWrap = el('div', 'field-group');
+    var subjLabel = el('label', 'field-label', t('create.subjectLabel'));
+    subjLabel.setAttribute('for', 'create-subject-input');
+    subjWrap.appendChild(subjLabel);
+    var subjInput = document.createElement('input');
+    subjInput.id = 'create-subject-input';
+    subjInput.type = 'text';
+    subjInput.className = 'create-input';
+    subjInput.maxLength = 80;
+    subjInput.placeholder = t('create.subjectPlaceholder');
+    subjInput.value = state.config.subject || '';
+    subjInput.addEventListener('input', function () {
+      handlers.onConfigChange({ subject: subjInput.value });
+    });
+    subjWrap.appendChild(subjInput);
+    canvasTopRow.appendChild(subjWrap);
 
     var saveSetBtn = el('button', 'btn-secondary btn-compact', t('create.saveSetBtn'));
     saveSetBtn.type = 'button';
@@ -1830,7 +2126,7 @@
     var saveInline = el('div', 'study-sets-save-inline');
     saveInline.hidden = true;
     var saveInlineLabel = el('label', 'study-sets-save-label');
-    saveInlineLabel.appendChild(el('span', 'sr-only', t('create.setTitleLabel')));
+    saveInlineLabel.appendChild(el('span', 'visually-hidden', t('create.setTitleLabel')));
     var saveInlineInput = document.createElement('input');
     saveInlineInput.type = 'text';
     saveInlineInput.className = 'create-input study-sets-save-input';
@@ -1869,7 +2165,7 @@
       saveSetBtn.hidden = true;
       saveInline.hidden = false;
       saveInlineInput.focus();
-      saveInlineInput.select();
+      if (typeof saveInlineInput.select === 'function') saveInlineInput.select();
     });
     saveConfirmBtn.addEventListener('click', submitInlineSave);
     saveCancelBtn.addEventListener('click', cancelInlineSave);
@@ -1883,21 +2179,9 @@
       }
     });
 
-    setsBar.appendChild(saveSetBtn);
-    setsBar.appendChild(saveInline);
-    wideWrap.appendChild(setsBar);
-
-    // Side-by-Side Workspace: Notes First (Left) + Test & Mode Controls (Right)
-    var grid = el('div', 'create-workspace-grid');
-
-    // LEFT COLUMN: Notes, Dropzone, File/Photo Ingestion
-    var notesCard = el('section', 'create-panel-card');
-    var cardHead = el('h2', 'create-card-heading');
-    var cardHeadIcon = el('span', 'create-card-heading-icon');
-    cardHeadIcon.appendChild(svgIcon(ICONS.doc, 20));
-    cardHead.appendChild(cardHeadIcon);
-    cardHead.appendChild(el('span', '', t('create.materialLabel')));
-    notesCard.appendChild(cardHead);
+    canvasTopRow.appendChild(saveSetBtn);
+    canvasTopRow.appendChild(saveInline);
+    notesCard.appendChild(canvasTopRow);
 
     var uploadRow = el('div', 'create-upload-row');
     var fileInput = document.createElement('input');
@@ -1974,7 +2258,7 @@
     function autoGrowTextarea(node) {
       if (!node || typeof node.scrollHeight !== 'number' || typeof window.getComputedStyle !== 'function') return;
       node.style.height = 'auto';
-      var nextH = Math.max(210, Math.min(440, node.scrollHeight));
+      var nextH = Math.max(220, Math.min(440, node.scrollHeight));
       node.style.height = nextH + 'px';
     }
     if (ta.value) autoGrowTextarea(ta);
@@ -2037,236 +2321,253 @@
     notesCard.appendChild(metaRow);
     grid.appendChild(notesCard);
 
-    // RIGHT COLUMN: Configuration & Multi-Mode Study Actions
+    // RIGHT COLUMN: Docked 3-Step Studio Inspector
     var cfgCard = el('section', 'create-panel-card');
     var cfgHead = el('h2', 'create-card-heading');
     cfgHead.appendChild(el('span', '', t('create.cardTitle')));
     cfgCard.appendChild(cfgHead);
 
+    // Step 1: Output Format Segmented Control
+    var formatGroup = el('div', 'field-group');
+    formatGroup.appendChild(el('span', 'field-label', t('create.studioStepFormat')));
+    var formatSeg = el('div', 'studio-format-segmented');
+    [
+      { id: 'test', label: t('create.formatTest') },
+      { id: 'cards', label: t('create.formatCards') },
+      { id: 'cram', label: t('create.formatCram') }
+    ].forEach(function (fmt) {
+      var segBtn = el('button', 'studio-seg-btn', fmt.label);
+      segBtn.type = 'button';
+      segBtn.setAttribute('aria-pressed', outputFormat === fmt.id ? 'true' : 'false');
+      segBtn.addEventListener('click', function () {
+        if (handlers.onChangeStudioFormat) handlers.onChangeStudioFormat(fmt.id);
+      });
+      formatSeg.appendChild(segBtn);
+    });
+    formatGroup.appendChild(formatSeg);
+    cfgCard.appendChild(formatGroup);
+
     var timerInput = null;
 
-    // Tutor vs Exam Mode toggle
-    var modeGroup = el('div', 'field-group');
-    modeGroup.appendChild(el('span', 'field-label', t('create.studyModeLabel')));
-    var modeSeg = el('div', 'mode-segmented');
-    var modeHint = el('p', 'field-hint', state.config.studyMode === 'exam' ? t('create.modeExamHint') : t('create.modeTutorHint'));
-    [
-      { value: 'tutor', label: t('create.modeTutor') },
-      { value: 'exam', label: t('create.modeExam') }
-    ].forEach(function (mItem) {
-      var mOpt = el('label', 'theme-seg-option');
-      var mInp = document.createElement('input');
-      mInp.type = 'radio';
-      mInp.name = 'studyMode';
-      mInp.value = mItem.value;
-      mInp.checked = (state.config.studyMode || 'tutor') === mItem.value;
-      mInp.addEventListener('change', function () {
-        handlers.onConfigChange({ studyMode: mItem.value });
-        modeHint.textContent = mItem.value === 'exam' ? t('create.modeExamHint') : t('create.modeTutorHint');
-        if (mItem.value === 'exam' && timerInput && !timerInput.value) {
-          timerInput.value = '15';
-        }
+    if (outputFormat === 'test') {
+      // Step 2: Essential Practice Test Controls
+      var step2Label = el('span', 'field-label', t('create.studioStepOptions'));
+      cfgCard.appendChild(step2Label);
+
+      var modeGroup = el('div', 'field-group');
+      var modeSeg = el('div', 'mode-segmented');
+      var modeHint = el('p', 'field-hint', state.config.studyMode === 'exam' ? t('create.modeExamHint') : t('create.modeTutorHint'));
+      [
+        { value: 'tutor', label: t('create.modeTutor') },
+        { value: 'exam', label: t('create.modeExam') }
+      ].forEach(function (mItem) {
+        var mOpt = el('label', 'theme-seg-option');
+        var mInp = document.createElement('input');
+        mInp.type = 'radio';
+        mInp.name = 'studyMode';
+        mInp.value = mItem.value;
+        mInp.checked = (state.config.studyMode || 'tutor') === mItem.value;
+        mInp.addEventListener('change', function () {
+          handlers.onConfigChange({ studyMode: mItem.value });
+          modeHint.textContent = mItem.value === 'exam' ? t('create.modeExamHint') : t('create.modeTutorHint');
+          if (mItem.value === 'exam' && timerInput && !timerInput.value) {
+            timerInput.value = '15';
+          }
+        });
+        mOpt.appendChild(mInp);
+        mOpt.appendChild(el('span', 'theme-seg-label', mItem.label));
+        modeSeg.appendChild(mOpt);
       });
-      mOpt.appendChild(mInp);
-      mOpt.appendChild(el('span', 'theme-seg-label', mItem.label));
-      modeSeg.appendChild(mOpt);
-    });
-    modeGroup.appendChild(modeSeg);
-    modeGroup.appendChild(modeHint);
-    cfgCard.appendChild(modeGroup);
+      modeGroup.appendChild(modeSeg);
+      modeGroup.appendChild(modeHint);
+      cfgCard.appendChild(modeGroup);
 
-    var subjGroup = el('div', 'field-group');
-    var subjLabel = el('label', 'field-label', t('create.subjectLabel'));
-    subjLabel.setAttribute('for', 'create-subject-input');
-    subjGroup.appendChild(subjLabel);
-    var subjInput = document.createElement('input');
-    subjInput.id = 'create-subject-input';
-    subjInput.type = 'text';
-    subjInput.className = 'create-input';
-    subjInput.maxLength = 80;
-    subjInput.placeholder = t('create.subjectPlaceholder');
-    subjInput.value = state.config.subject || '';
-    subjInput.addEventListener('input', function () {
-      handlers.onConfigChange({ subject: subjInput.value });
-    });
-    subjGroup.appendChild(subjInput);
-    cfgCard.appendChild(subjGroup);
-
-    var diffGroup = el('div', 'field-group');
-    diffGroup.appendChild(el('span', 'field-label', t('create.difficultyLabel')));
-    var diffGrid = el('div', 'diff-pill-grid');
-    [
-      { value: 'balanced', badge: '≈', label: t('create.diffBalancedShort') },
-      { value: 'E', badge: 'E', label: t('create.diffEShort') },
-      { value: 'C', badge: 'C', label: t('create.diffCShort') },
-      { value: 'A', badge: 'A', label: t('create.diffAShort') }
-    ].forEach(function (d) {
-      var dOpt = el('label', 'diff-pill-option');
-      var dInp = document.createElement('input');
-      dInp.type = 'radio';
-      dInp.name = 'difficultyLevel';
-      dInp.value = d.value;
-      dInp.checked = (state.config.difficultyLevel || 'balanced') === d.value;
-      dInp.addEventListener('change', function () {
-        handlers.onConfigChange({ difficultyLevel: d.value });
+      var countGroup = el('div', 'field-group');
+      countGroup.appendChild(el('span', 'field-label', t('create.countLabel')));
+      var countGrid = el('div', 'seg-count-grid');
+      [5, 10, 15, 20].forEach(function (cnt) {
+        var cOpt = el('label', 'seg-pill-option');
+        var cInp = document.createElement('input');
+        cInp.type = 'radio';
+        cInp.name = 'questionCount';
+        cInp.value = String(cnt);
+        cInp.checked = Number(state.config.questionCount) === cnt;
+        cInp.addEventListener('change', function () {
+          handlers.onConfigChange({ questionCount: cnt });
+        });
+        cOpt.appendChild(cInp);
+        cOpt.appendChild(el('span', 'seg-pill-label', String(cnt)));
+        countGrid.appendChild(cOpt);
       });
-      var dLbl = el('span', 'diff-pill-label');
-      dLbl.appendChild(el('span', 'diff-badge-chip diff-badge-chip--' + d.value, d.badge));
-      dLbl.appendChild(el('span', '', d.label));
-      dOpt.appendChild(dInp);
-      dOpt.appendChild(dLbl);
-      diffGrid.appendChild(dOpt);
-    });
-    diffGroup.appendChild(diffGrid);
-    cfgCard.appendChild(diffGroup);
+      countGroup.appendChild(countGrid);
+      cfgCard.appendChild(countGroup);
 
-    var countGroup = el('div', 'field-group');
-    countGroup.appendChild(el('span', 'field-label', t('create.countLabel')));
-    var countGrid = el('div', 'seg-count-grid');
-    [5, 10, 15, 20].forEach(function (cnt) {
-      var cOpt = el('label', 'seg-pill-option');
-      var cInp = document.createElement('input');
-      cInp.type = 'radio';
-      cInp.name = 'questionCount';
-      cInp.value = String(cnt);
-      cInp.checked = Number(state.config.questionCount) === cnt;
-      cInp.addEventListener('change', function () {
-        handlers.onConfigChange({ questionCount: cnt });
+      var diffGroup = el('div', 'field-group');
+      diffGroup.appendChild(el('span', 'field-label', t('create.difficultyLabel')));
+      var diffGrid = el('div', 'diff-pill-grid');
+      [
+        { value: 'balanced', badge: '≈', label: t('create.diffMixedPill') },
+        { value: 'E', badge: 'E', label: t('create.diffEPill') },
+        { value: 'C', badge: 'C', label: t('create.diffCPill') },
+        { value: 'A', badge: 'A', label: t('create.diffAPill') }
+      ].forEach(function (d) {
+        var dOpt = el('label', 'diff-pill-option');
+        var dInp = document.createElement('input');
+        dInp.type = 'radio';
+        dInp.name = 'difficultyLevel';
+        dInp.value = d.value;
+        dInp.checked = (state.config.difficultyLevel || 'balanced') === d.value;
+        dInp.addEventListener('change', function () {
+          handlers.onConfigChange({ difficultyLevel: d.value });
+        });
+        var dLbl = el('span', 'diff-pill-label');
+        dLbl.appendChild(el('span', 'diff-badge-chip diff-badge-chip--' + d.value, d.badge));
+        dLbl.appendChild(el('span', '', d.label));
+        dOpt.appendChild(dInp);
+        dOpt.appendChild(dLbl);
+        diffGrid.appendChild(dOpt);
       });
-      cOpt.appendChild(cInp);
-      cOpt.appendChild(el('span', 'seg-pill-label', String(cnt)));
-      countGrid.appendChild(cOpt);
-    });
-    countGroup.appendChild(countGrid);
-    cfgCard.appendChild(countGroup);
+      diffGroup.appendChild(diffGrid);
+      cfgCard.appendChild(diffGroup);
 
-    var row2 = el('div', 'form-grid-2');
-    var levelGroup = el('div', 'field-group');
-    var levelLabel = el('label', 'field-label', t('create.levelLabel'));
-    levelLabel.setAttribute('for', 'create-level-select');
-    levelGroup.appendChild(levelLabel);
-    var levelSelect = document.createElement('select');
-    levelSelect.id = 'create-level-select';
-    levelSelect.className = 'create-select';
-    [
-      { value: '', label: t('create.levelChoose') },
-      { value: 'Middle school', label: t('create.levelMiddle') },
-      { value: 'High school', label: t('create.levelHigh') },
-      { value: 'University / College', label: t('create.levelUni') }
-    ].forEach(function (optSpec) {
-      var opt = document.createElement('option');
-      opt.value = optSpec.value;
-      opt.textContent = optSpec.label;
-      if ((state.config.schoolLevel || '') === optSpec.value) opt.selected = true;
-      levelSelect.appendChild(opt);
-    });
-    levelGroup.appendChild(levelSelect);
-    row2.appendChild(levelGroup);
+      // Step 3: Collapsed "More options" Disclosure
+      var moreDetails = document.createElement('details');
+      moreDetails.className = 'studio-more-options';
+      moreDetails.open = false;
+      var moreSummary = document.createElement('summary');
+      moreSummary.textContent = t('create.studioMoreOptions');
+      moreDetails.appendChild(moreSummary);
 
-    var gradeGroup = el('div', 'field-group');
-    var gradeLabel = el('label', 'field-label', t('create.gradeLabel'));
-    gradeLabel.setAttribute('for', 'create-grade-select');
-    gradeGroup.appendChild(gradeLabel);
-    var gradeSelect = document.createElement('select');
-    gradeSelect.id = 'create-grade-select';
-    gradeSelect.className = 'create-select';
-    populateGradeSelect(gradeSelect, state.config.schoolLevel || '', state.config.gradeLevel || '');
-    gradeGroup.appendChild(gradeSelect);
-    row2.appendChild(gradeGroup);
+      var moreFields = el('div', 'studio-more-fields');
 
-    levelSelect.addEventListener('change', function () {
-      var lvl = levelSelect.value;
-      populateGradeSelect(gradeSelect, lvl, '');
-      handlers.onConfigChange({ schoolLevel: lvl, gradeLevel: '' });
-    });
-    gradeSelect.addEventListener('change', function () {
-      handlers.onConfigChange({ gradeLevel: gradeSelect.value });
-    });
-    cfgCard.appendChild(row2);
+      var mixGroup = el('div', 'field-group');
+      mixGroup.appendChild(el('span', 'field-label', t('create.mixLabel')));
+      var formatPills = el('div', 'create-format-pills');
+      [
+        { value: 'mixed', label: t('create.mixMixed') },
+        { value: 'varied', label: t('create.mixVaried') },
+        { value: 'multiple_choice', label: t('create.mixMc') },
+        { value: 'short_answer', label: t('create.mixShort') }
+      ].forEach(function (item) {
+        var opt = el('label', 'pill-option');
+        var inp = document.createElement('input');
+        inp.type = 'radio';
+        inp.name = 'questionMix';
+        inp.value = item.value;
+        inp.checked = state.config.questionMix === item.value;
+        inp.addEventListener('change', function () { handlers.onConfigChange({ questionMix: item.value }); });
+        opt.appendChild(inp);
+        opt.appendChild(el('span', 'pill-label', item.label));
+        formatPills.appendChild(opt);
+      });
+      mixGroup.appendChild(formatPills);
+      moreFields.appendChild(mixGroup);
 
-    var timerGroup = el('div', 'field-group');
-    var timerLabel = el('label', 'field-label', t('create.timerLabel'));
-    timerLabel.setAttribute('for', 'create-timer-input');
-    timerGroup.appendChild(timerLabel);
-    timerInput = document.createElement('input');
-    timerInput.id = 'create-timer-input';
-    timerInput.type = 'number';
-    timerInput.min = '1';
-    timerInput.max = '240';
-    timerInput.className = 'create-input';
-    timerInput.placeholder = t('create.timerPlaceholder');
-    timerInput.value = state.config.timerMinutes ? String(state.config.timerMinutes) : '';
-    timerInput.addEventListener('input', function () {
-      var val = parseInt(timerInput.value, 10);
-      handlers.onConfigChange({ timerMinutes: Number.isFinite(val) && val > 0 ? Math.min(240, val) : null });
-    });
-    timerGroup.appendChild(timerInput);
-    cfgCard.appendChild(timerGroup);
+      var row2 = el('div', 'form-grid-2');
+      var levelGroup = el('div', 'field-group');
+      var levelLabel = el('label', 'field-label', t('create.levelLabel'));
+      levelLabel.setAttribute('for', 'create-level-select');
+      levelGroup.appendChild(levelLabel);
+      var levelSelect = document.createElement('select');
+      levelSelect.id = 'create-level-select';
+      levelSelect.className = 'create-select';
+      [
+        { value: '', label: t('create.levelChoose') },
+        { value: 'Middle school', label: t('create.levelMiddle') },
+        { value: 'High school', label: t('create.levelHigh') },
+        { value: 'University / College', label: t('create.levelUni') }
+      ].forEach(function (optSpec) {
+        var opt = document.createElement('option');
+        opt.value = optSpec.value;
+        opt.textContent = optSpec.label;
+        if ((state.config.schoolLevel || '') === optSpec.value) opt.selected = true;
+        levelSelect.appendChild(opt);
+      });
+      levelGroup.appendChild(levelSelect);
+      row2.appendChild(levelGroup);
 
-    var formatPills = el('div', 'create-format-pills');
-    [
-      { value: 'mixed', label: t('create.mixMixed') },
-      { value: 'varied', label: t('create.mixVaried') },
-      { value: 'multiple_choice', label: t('create.mixMc') },
-      { value: 'short_answer', label: t('create.mixShort') }
-    ].forEach(function (item) {
-      var opt = el('label', 'pill-option');
-      var inp = document.createElement('input');
-      inp.type = 'radio';
-      inp.name = 'questionMix';
-      inp.value = item.value;
-      inp.checked = state.config.questionMix === item.value;
-      inp.addEventListener('change', function () { handlers.onConfigChange({ questionMix: item.value }); });
-      opt.appendChild(inp);
-      opt.appendChild(el('span', 'pill-label', item.label));
-      formatPills.appendChild(opt);
-    });
-    cfgCard.appendChild(formatPills);
+      var gradeGroup = el('div', 'field-group');
+      var gradeLabel = el('label', 'field-label', t('create.gradeLabel'));
+      gradeLabel.setAttribute('for', 'create-grade-select');
+      gradeGroup.appendChild(gradeLabel);
+      var gradeSelect = document.createElement('select');
+      gradeSelect.id = 'create-grade-select';
+      gradeSelect.className = 'create-select';
+      populateGradeSelect(gradeSelect, state.config.schoolLevel || '', state.config.gradeLevel || '');
+      gradeGroup.appendChild(gradeSelect);
+      row2.appendChild(gradeGroup);
 
-    var modeActions = el('div', 'create-mode-actions');
-    var createBtn = el('button', 'btn-primary', state.busyMessage ? t('create.creatingBtn') : t('create.submitBtn'));
-    createBtn.type = 'button';
-    createBtn.disabled = Boolean(state.busyMessage);
-    if (!state.busyMessage) createBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
-    createBtn.addEventListener('click', handlers.onCreateTest);
-    modeActions.appendChild(createBtn);
+      levelSelect.addEventListener('change', function () {
+        var lvl = levelSelect.value;
+        populateGradeSelect(gradeSelect, lvl, '');
+        handlers.onConfigChange({ schoolLevel: lvl, gradeLevel: '' });
+      });
+      gradeSelect.addEventListener('change', function () {
+        handlers.onConfigChange({ gradeLevel: gradeSelect.value });
+      });
+      moreFields.appendChild(row2);
 
-    var activeSet = state.activeSetId
-      ? studySets.find(function (s) { return s.id === state.activeSetId; }) || null
-      : null;
+      var timerGroup = el('div', 'field-group');
+      var timerLabel = el('label', 'field-label', t('create.timerLabel'));
+      timerLabel.setAttribute('for', 'create-timer-input');
+      timerGroup.appendChild(timerLabel);
+      timerInput = document.createElement('input');
+      timerInput.id = 'create-timer-input';
+      timerInput.type = 'number';
+      timerInput.min = '1';
+      timerInput.max = '240';
+      timerInput.className = 'create-input';
+      timerInput.placeholder = t('create.timerPlaceholder');
+      timerInput.value = state.config.timerMinutes ? String(state.config.timerMinutes) : '';
+      timerInput.addEventListener('input', function () {
+        var val = parseInt(timerInput.value, 10);
+        handlers.onConfigChange({ timerMinutes: Number.isFinite(val) && val > 0 ? Math.min(240, val) : null });
+      });
+      timerGroup.appendChild(timerInput);
+      moreFields.appendChild(timerGroup);
 
-    var secondaryModes = el('div', 'create-secondary-modes');
-    var fcCol = el('div', 'create-mode-col');
-    var fcModeBtn = el('button', 'btn-secondary btn-compact', t('create.flashcardsBtn'));
-    fcModeBtn.type = 'button';
-    fcModeBtn.disabled = Boolean(state.busyMessage);
-    fcModeBtn.addEventListener('click', handlers.onGenerateFlashcards);
-    fcCol.appendChild(fcModeBtn);
-    if (activeSet && Array.isArray(activeSet.flashcards) && activeSet.flashcards.length > 0) {
-      var openFcBtn = el('button', 'btn-ghost btn-compact', t('create.openFlashcardsBtn'));
-      openFcBtn.type = 'button';
-      openFcBtn.disabled = Boolean(state.busyMessage);
-      openFcBtn.addEventListener('click', function () { handlers.onOpenFlashcards(activeSet.id); });
-      fcCol.appendChild(openFcBtn);
+      moreDetails.appendChild(moreFields);
+      cfgCard.appendChild(moreDetails);
+
+      var createBtn = el('button', 'btn-primary', state.busyMessage ? t('create.creatingBtn') : t('create.submitBtn'));
+      createBtn.type = 'button';
+      createBtn.disabled = Boolean(state.busyMessage);
+      if (!state.busyMessage) createBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
+      createBtn.addEventListener('click', handlers.onCreateTest);
+      cfgCard.appendChild(createBtn);
+    } else if (outputFormat === 'cards') {
+      cfgCard.appendChild(el('p', 'field-hint', t('create.cardsHelp')));
+      var fcModeBtn = el('button', 'btn-primary', state.busyMessage ? t('create.creatingBtn') : t('create.ctaCards'));
+      fcModeBtn.type = 'button';
+      fcModeBtn.disabled = Boolean(state.busyMessage);
+      if (!state.busyMessage) fcModeBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
+      fcModeBtn.addEventListener('click', handlers.onGenerateFlashcards);
+      cfgCard.appendChild(fcModeBtn);
+
+      if (activeSet && Array.isArray(activeSet.flashcards) && activeSet.flashcards.length > 0) {
+        var openFcBtn = el('button', 'btn-secondary btn-compact', t('create.openFlashcardsBtn'));
+        openFcBtn.type = 'button';
+        openFcBtn.disabled = Boolean(state.busyMessage);
+        openFcBtn.addEventListener('click', function () { handlers.onOpenFlashcards(activeSet.id); });
+        cfgCard.appendChild(openFcBtn);
+      }
+    } else {
+      cfgCard.appendChild(el('p', 'field-hint', t('create.cramHelp')));
+      var cramModeBtn = el('button', 'btn-primary', state.busyMessage ? t('create.creatingBtn') : t('create.ctaCram'));
+      cramModeBtn.type = 'button';
+      cramModeBtn.disabled = Boolean(state.busyMessage);
+      if (!state.busyMessage) cramModeBtn.appendChild(svgIcon(ICONS.arrowRight, 16));
+      cramModeBtn.addEventListener('click', handlers.onGenerateCramSheet);
+      cfgCard.appendChild(cramModeBtn);
+
+      if (activeSet && activeSet.cramSheet) {
+        var openCramBtn = el('button', 'btn-secondary btn-compact', t('create.openCramSheetBtn'));
+        openCramBtn.type = 'button';
+        openCramBtn.disabled = Boolean(state.busyMessage);
+        openCramBtn.addEventListener('click', function () { handlers.onOpenCramSheet(activeSet.id); });
+        cfgCard.appendChild(openCramBtn);
+      }
     }
-    secondaryModes.appendChild(fcCol);
-
-    var cramCol = el('div', 'create-mode-col');
-    var cramModeBtn = el('button', 'btn-secondary btn-compact', t('create.cramSheetBtn'));
-    cramModeBtn.type = 'button';
-    cramModeBtn.disabled = Boolean(state.busyMessage);
-    cramModeBtn.addEventListener('click', handlers.onGenerateCramSheet);
-    cramCol.appendChild(cramModeBtn);
-    if (activeSet && activeSet.cramSheet) {
-      var openCramBtn = el('button', 'btn-ghost btn-compact', t('create.openCramSheetBtn'));
-      openCramBtn.type = 'button';
-      openCramBtn.disabled = Boolean(state.busyMessage);
-      openCramBtn.addEventListener('click', function () { handlers.onOpenCramSheet(activeSet.id); });
-      cramCol.appendChild(openCramBtn);
-    }
-    secondaryModes.appendChild(cramCol);
-    modeActions.appendChild(secondaryModes);
-    cfgCard.appendChild(modeActions);
 
     if (state.busyMessage) {
       var busy = el('div', 'inline-banner inline-banner--busy');
@@ -2344,6 +2645,67 @@
     }
   }
 
+  function buildFocusThemeButton() {
+    var currentPref = normalizeThemePref(document.documentElement.getAttribute('data-theme-pref'));
+    var iconKey = currentPref === 'light' ? 'sun' : currentPref === 'dark' ? 'moon' : 'themeAuto';
+    var ariaText = t('theme.cycleAria', { mode: t('theme.' + currentPref) });
+    var btn = el('button', 'focus-theme-btn');
+    btn.type = 'button';
+    btn.appendChild(svgIcon(ICONS[iconKey], 16));
+    btn.setAttribute('aria-label', ariaText);
+    btn.setAttribute('title', ariaText);
+    btn.addEventListener('click', function () {
+      var pref = normalizeThemePref(document.documentElement.getAttribute('data-theme-pref'));
+      var next = nextThemePref(pref);
+      if (modalHandlers && modalHandlers.onChangeTheme) {
+        modalHandlers.onChangeTheme(next);
+      } else {
+        applyTheme(next);
+      }
+    });
+    return btn;
+  }
+
+  function buildFocusBar(opts) {
+    var bar = el('header', 'focus-bar');
+    var left = el('div', 'focus-bar-left');
+
+    var exitBtn = el('button', 'focus-exit-btn');
+    exitBtn.type = 'button';
+    exitBtn.appendChild(svgIcon(ICONS.arrowLeft, 15));
+    exitBtn.appendChild(el('span', '', (opts && opts.exitLabel) || t('focus.exit')));
+    if (opts && opts.exitTitle) exitBtn.setAttribute('title', opts.exitTitle);
+    exitBtn.addEventListener('click', function () {
+      if (opts && typeof opts.onExit === 'function') opts.onExit();
+    });
+    left.appendChild(exitBtn);
+    left.appendChild(el('h1', 'focus-title', (opts && opts.title) || ''));
+    if (opts && Array.isArray(opts.badges)) {
+      opts.badges.forEach(function (badgeNode) {
+        if (badgeNode) left.appendChild(badgeNode);
+      });
+    }
+    bar.appendChild(left);
+
+    if (opts && Array.isArray(opts.centerNodes) && opts.centerNodes.length > 0) {
+      var center = el('div', 'focus-bar-center');
+      opts.centerNodes.forEach(function (cn) {
+        if (cn) center.appendChild(cn);
+      });
+      bar.appendChild(center);
+    }
+
+    var right = el('div', 'focus-bar-right');
+    if (opts && Array.isArray(opts.rightNodes)) {
+      opts.rightNodes.forEach(function (rn) {
+        if (rn) right.appendChild(rn);
+      });
+    }
+    right.appendChild(buildFocusThemeButton());
+    bar.appendChild(right);
+    return bar;
+  }
+
   function renderStudyView(state, handlers) {
     var exam = state.exam;
     var total = exam.questions.length;
@@ -2354,79 +2716,48 @@
     var answeredCount = exam.questions.filter(function (item) {
       return isQuestionAnswered(item, state.answers, isExamMode ? null : state.grades);
     }).length;
+    var hasNotes = Boolean(state.notes && state.notes.trim());
+    var notesOpen = Boolean(state.notesDrawerOpen && hasNotes);
+    var isBookmarked = Boolean(state.bookmarks && state.bookmarks[q.id]);
 
     setDocumentTitle(t('title.study', { current: state.currentIndex + 1, total: total }));
     updateSidebarNav('create');
 
     var frag = document.createDocumentFragment();
-    var hud = el('div', 'study-hud');
-    var top = el('div', 'study-top-row');
-    var titleWrap = el('div', 'study-title-wrap');
+
+    var focusBadges = [];
     if (state.isReDrill) {
-      titleWrap.appendChild(el('span', 'mode-badge', t('study.reDrillBadge')));
+      focusBadges.push(el('span', 'focus-mode-pill', t('study.reDrillBadge')));
     }
     if (isExamMode) {
-      titleWrap.appendChild(el('span', 'mode-badge', t('study.examModeBadge')));
+      focusBadges.push(el('span', 'focus-mode-pill focus-mode-pill--exam', t('study.examModeBadge')));
     }
     if (state.isDemo) {
-      titleWrap.appendChild(el('span', 'mode-badge', t('study.demoBadge')));
-    }
-    titleWrap.appendChild(el('h1', 'view-heading', exam.examTitle));
-    top.appendChild(titleWrap);
-
-    var topActions = el('div', 'study-top-actions');
-    if (typeof state.timerEndsAt === 'number') {
-      var rem = state.timerEndsAt - Date.now();
-      var timerPill = el('span', 'study-timer-pill' + (rem <= 120000 ? ' study-timer-pill--low' : ''),
-        rem > 0 ? t('study.timeLeft', { time: formatCountdownMs(rem) }) : t('study.timeUp'));
-      timerPill.id = 'study-timer-pill';
-      topActions.appendChild(timerPill);
+      focusBadges.push(el('span', 'focus-mode-pill', t('study.demoBadge')));
     }
 
-    if (app.Ingest && app.Ingest.isSpeechSupported()) {
-      var listenBtn = el('button', 'btn-secondary btn-compact');
-      listenBtn.type = 'button';
-      listenBtn.id = 'study-listen-btn';
-      listenBtn.appendChild(svgIcon(ICONS.volume, 15));
-      listenBtn.appendChild(el('span', '', state.isSpeaking ? t('study.stopListenBtn') : t('study.listenBtn')));
-      listenBtn.addEventListener('click', function () {
-        var spoken = q.prompt + (q.type === 'multiple_choice' && q.options ? '. ' + q.options.map(function (o, idx) { return LETTERS[idx] + ': ' + o; }).join('. ') : '');
-        handlers.onToggleSpeak(spoken, exam.detectedLanguage);
-      });
-      topActions.appendChild(listenBtn);
-    }
+    var progressBtn = el('button', 'focus-progress-btn');
+    progressBtn.type = 'button';
+    progressBtn.setAttribute('aria-expanded', state.studyPopoverOpen ? 'true' : 'false');
+    progressBtn.setAttribute('aria-label', t('focus.popoverAria'));
+    progressBtn.appendChild(el('span', '', t('study.qProgress', { current: state.currentIndex + 1, total: total })));
+    progressBtn.appendChild(svgIcon(ICONS.chevronDown, 14));
 
-    if (state.notes && state.notes.trim()) {
-      var refBtn = el('button', 'btn-secondary btn-compact', state.notesDrawerOpen ? t('study.hideNotesBtn') : t('study.viewNotesBtn'));
-      refBtn.type = 'button';
-      refBtn.setAttribute('aria-expanded', state.notesDrawerOpen ? 'true' : 'false');
-      refBtn.addEventListener('click', function () {
-        if (handlers.onToggleNotesDrawer) handlers.onToggleNotesDrawer();
-        else if (handlers.onOpenNotesRef) handlers.onOpenNotesRef(refBtn);
-      });
-      topActions.appendChild(refBtn);
-    }
+    var popover = el('div', 'study-q-popover');
+    popover.hidden = !state.studyPopoverOpen;
 
-    var backBtn = el('button', 'btn-secondary btn-compact', t('study.saveExit'));
-    backBtn.type = 'button';
-    backBtn.addEventListener('click', handlers.onBackToNotes);
-    topActions.appendChild(backBtn);
-    top.appendChild(topActions);
-    hud.appendChild(top);
-
-    var progBlock = el('div', 'progress-block');
-    var progMeta = el('div', 'progress-meta');
-    progMeta.appendChild(el('span', '', t('study.qProgress', { current: state.currentIndex + 1, total: total })));
+    var popHead = el('div', 'study-q-popover-head');
+    popHead.appendChild(el('span', '', t('study.qNavAria')));
     var ansSpan = el('span', '', t('study.aProgress', { answered: answeredCount, total: total }));
     ansSpan.id = 'study-answered-count';
-    progMeta.appendChild(ansSpan);
-    progBlock.appendChild(progMeta);
+    popHead.appendChild(ansSpan);
+    popover.appendChild(popHead);
 
     var progTrack = el('div', 'progress-track');
     var progFill = el('div', 'progress-fill');
     progFill.style.transform = 'scaleX(' + ((state.currentIndex + 1) / total) + ')';
     progTrack.appendChild(progFill);
-    progBlock.appendChild(progTrack);
+    popover.appendChild(progTrack);
 
     var navStrip = el('div', 'question-nav-strip');
     navStrip.setAttribute('role', 'navigation');
@@ -2444,34 +2775,89 @@
       dot.addEventListener('click', function () { handlers.onSelectQuestion(idx); });
       navStrip.appendChild(dot);
     });
-    progBlock.appendChild(navStrip);
-    hud.appendChild(progBlock);
-    frag.appendChild(hud);
+    popover.appendChild(navStrip);
 
-    if (state.notesDrawerOpen && state.notes && state.notes.trim()) {
-      var drawer = el('section', 'study-notes-drawer');
-      drawer.setAttribute('aria-label', t('study.notesDrawerTitle'));
-      var drawerHead = el('div', 'study-notes-drawer-head');
-      drawerHead.appendChild(el('h2', 'study-notes-drawer-title', t('study.notesDrawerTitle')));
-      var drawerCloseBtn = el('button', 'btn-ghost btn-compact', t('study.hideNotesBtn'));
-      drawerCloseBtn.type = 'button';
-      drawerCloseBtn.addEventListener('click', function () {
-        if (handlers.onToggleNotesDrawer) handlers.onToggleNotesDrawer();
-      });
-      drawerHead.appendChild(drawerCloseBtn);
-      drawer.appendChild(drawerHead);
-      drawer.appendChild(formattedEl('div', 'study-notes-drawer-body', state.notes));
-      frag.appendChild(drawer);
+    progressBtn.addEventListener('click', function () {
+      if (handlers.onToggleStudyPopover) {
+        handlers.onToggleStudyPopover();
+      } else {
+        popover.hidden = !popover.hidden;
+        progressBtn.setAttribute('aria-expanded', popover.hidden ? 'false' : 'true');
+      }
+    });
+
+    var focusRightNodes = [];
+    if (typeof state.timerEndsAt === 'number') {
+      var rem = state.timerEndsAt - Date.now();
+      var timerPill = el('span', 'study-timer-pill' + (rem <= 120000 ? ' study-timer-pill--low' : ''),
+        rem > 0 ? t('study.timeLeft', { time: formatCountdownMs(rem) }) : t('study.timeUp'));
+      timerPill.id = 'study-timer-pill';
+      focusRightNodes.push(timerPill);
     }
 
-    var sheet = el('section', 'workspace-sheet');
+    if (app.Ingest && app.Ingest.isSpeechSupported()) {
+      var listenBtn = el('button', 'btn-secondary btn-compact');
+      listenBtn.type = 'button';
+      listenBtn.id = 'study-listen-btn';
+      listenBtn.appendChild(svgIcon(ICONS.volume, 15));
+      listenBtn.appendChild(el('span', '', state.isSpeaking ? t('study.stopListenBtn') : t('study.listenBtn')));
+      listenBtn.addEventListener('click', function () {
+        var spoken = q.prompt + (q.type === 'multiple_choice' && q.options ? '. ' + q.options.map(function (o, idx) { return LETTERS[idx] + ': ' + o; }).join('. ') : '');
+        handlers.onToggleSpeak(spoken, exam.detectedLanguage);
+      });
+      focusRightNodes.push(listenBtn);
+    }
+
+    if (hasNotes) {
+      var refBtn = el('button', 'btn-secondary btn-compact focus-notes-btn', t('focus.notes'));
+      refBtn.type = 'button';
+      refBtn.setAttribute('aria-pressed', notesOpen ? 'true' : 'false');
+      refBtn.setAttribute('aria-expanded', notesOpen ? 'true' : 'false');
+      refBtn.addEventListener('click', function () {
+        if (handlers.onToggleNotesDrawer) handlers.onToggleNotesDrawer();
+        else if (handlers.onOpenNotesRef) handlers.onOpenNotesRef(refBtn);
+      });
+      focusRightNodes.push(refBtn);
+    }
+
+    frag.appendChild(buildFocusBar({
+      title: exam.examTitle,
+      exitLabel: t('focus.exit'),
+      exitTitle: t('study.saveExit'),
+      onExit: function () {
+        if (handlers.onExitFocusMode) handlers.onExitFocusMode();
+        else if (handlers.onBackToNotes) handlers.onBackToNotes();
+      },
+      badges: focusBadges,
+      centerNodes: [progressBtn, popover],
+      rightNodes: focusRightNodes
+    }));
+
+    var workspace = el('div', 'study-workspace');
+    var splitLayout = el('div', 'study-split-layout');
+    splitLayout.setAttribute('data-notes-open', notesOpen ? 'true' : 'false');
+
+    var questionPane = el('div', 'study-question-pane');
+    var sheet = el('section', 'study-question-card');
     var meta = el('div', 'question-meta-row');
-    meta.appendChild(el('span', 'topic-chip', q.topicTag));
+    var metaLeft = el('div', 'question-meta-left');
+    metaLeft.appendChild(el('span', 'topic-chip', q.topicTag));
     var typeStr = q.type === 'multiple_choice' ? t('study.typeMc')
       : q.type === 'true_false' ? t('study.typeTrueFalse')
       : q.type === 'fill_blank' ? t('study.typeFillBlank')
       : t('study.typeShort');
-    meta.appendChild(el('span', 'type-label', typeStr));
+    metaLeft.appendChild(el('span', 'type-label', typeStr));
+    meta.appendChild(metaLeft);
+
+    var bmBtn = el('button', 'q-bookmark-btn');
+    bmBtn.type = 'button';
+    bmBtn.setAttribute('aria-pressed', isBookmarked ? 'true' : 'false');
+    bmBtn.appendChild(svgIcon(ICONS.bookmark, 14));
+    bmBtn.appendChild(el('span', '', isBookmarked ? t('study.bookmarked') : t('study.bookmark')));
+    bmBtn.addEventListener('click', function () {
+      if (handlers.onToggleBookmark) handlers.onToggleBookmark(q.id);
+    });
+    meta.appendChild(bmBtn);
     sheet.appendChild(meta);
 
     sheet.appendChild(formattedEl('h2', 'question-prompt', q.prompt));
@@ -2712,10 +3098,18 @@
       check.disabled = Boolean(state.busyMessage);
       check.addEventListener('click', function () { handlers.onCheckAnswer(q.id); });
       nav.appendChild(check);
-    }
-    if (state.currentIndex < total - 1) {
-      var nextCls = !showCheck ? 'btn-primary' : 'btn-secondary';
-      var next = el('button', nextCls, t('study.next'));
+      if (state.currentIndex < total - 1) {
+        var skipBtn = el('button', 'btn-ghost', t('study.skip'));
+        skipBtn.type = 'button';
+        skipBtn.disabled = Boolean(state.busyMessage);
+        skipBtn.addEventListener('click', function () {
+          if (handlers.onSkipQuestion) handlers.onSkipQuestion();
+          else handlers.onSelectQuestion(state.currentIndex + 1);
+        });
+        nav.appendChild(skipBtn);
+      }
+    } else if (state.currentIndex < total - 1) {
+      var next = el('button', 'btn-primary', t('study.next'));
       next.type = 'button';
       next.disabled = Boolean(state.busyMessage);
       next.addEventListener('click', function () { handlers.onSelectQuestion(state.currentIndex + 1); });
@@ -2732,7 +3126,27 @@
     sheet.appendChild(footer);
     sheet.appendChild(el('p', 'shortcuts-hint', t('study.shortcutsHint')));
 
-    frag.appendChild(sheet);
+    questionPane.appendChild(sheet);
+    splitLayout.appendChild(questionPane);
+
+    if (notesOpen) {
+      var drawer = el('aside', 'study-notes-drawer');
+      drawer.setAttribute('aria-label', t('study.notesDrawerTitle'));
+      var drawerHead = el('div', 'study-notes-drawer-head');
+      drawerHead.appendChild(el('h2', 'study-notes-drawer-title', t('study.notesDrawerTitle')));
+      var drawerCloseBtn = el('button', 'btn-ghost btn-compact', t('study.hideNotesBtn'));
+      drawerCloseBtn.type = 'button';
+      drawerCloseBtn.addEventListener('click', function () {
+        if (handlers.onToggleNotesDrawer) handlers.onToggleNotesDrawer();
+      });
+      drawerHead.appendChild(drawerCloseBtn);
+      drawer.appendChild(drawerHead);
+      drawer.appendChild(formattedEl('div', 'study-notes-drawer-body', state.notes));
+      splitLayout.appendChild(drawer);
+    }
+
+    workspace.appendChild(splitLayout);
+    frag.appendChild(workspace);
     els.viewRoot.replaceChildren(frag);
     applyViewTransition('study');
   }
@@ -2804,7 +3218,7 @@
 
   function renderResultsView(state, summary, handlers) {
     setDocumentTitle(t('title.results'));
-    updateSidebarNav(state.viewingHistoryId ? 'history' : 'create');
+    updateSidebarNav(state.viewingHistoryId ? 'progress' : 'create');
 
     var frag = document.createDocumentFragment();
     var topRow = el('div', 'page-header-row');
@@ -2824,6 +3238,25 @@
     frag.appendChild(topRow);
 
     var sheet = el('section', 'workspace-sheet');
+
+    var hasWeakReDrill = summary.weakTopics.length > 0 && state.notes && state.notes.trim();
+    if (hasWeakReDrill) {
+      var reDrillBanner = el('div', 'results-redrill-banner');
+      var bannerText = el('div');
+      bannerText.appendChild(el('p', 'banner-title', t('results.reDrillBannerTitle')));
+      bannerText.appendChild(el('p', 'banner-sub', t('results.reDrillBannerDesc', {
+        topics: summary.weakTopics.map(function (w) { return w.topicTag + ' (' + w.percentage + '%)'; }).join(', ')
+      })));
+      reDrillBanner.appendChild(bannerText);
+
+      var bannerReDrillBtn = el('button', 'btn-primary', t('results.practiceWeak', { count: summary.weakTopics.length }));
+      bannerReDrillBtn.type = 'button';
+      bannerReDrillBtn.addEventListener('click', function () {
+        handlers.onStartReDrill(summary.weakTopics.map(function (w) { return w.topicTag; }));
+      });
+      reDrillBanner.appendChild(bannerReDrillBtn);
+      sheet.appendChild(reDrillBanner);
+    }
 
     var hero = el('div', 'score-hero');
     var heroLeft = el('div', 'activity-card-left');
@@ -2889,16 +3322,7 @@
     sheet.appendChild(topicList);
 
     var actions = el('div', 'results-actions');
-    if (summary.weakTopics.length > 0 && state.notes && state.notes.trim()) {
-      var reDrillBtn = el('button', 'btn-primary', t('results.practiceWeak', { count: summary.weakTopics.length }));
-      reDrillBtn.type = 'button';
-      reDrillBtn.addEventListener('click', function () {
-        handlers.onStartReDrill(summary.weakTopics.map(function (w) { return w.topicTag; }));
-      });
-      actions.appendChild(reDrillBtn);
-    }
-
-    var newBtn = el('button', summary.weakTopics.length > 0 ? 'btn-secondary' : 'btn-primary', t('results.newTest'));
+    var newBtn = el('button', hasWeakReDrill ? 'btn-secondary' : 'btn-primary', t('results.newTest'));
     newBtn.type = 'button';
     newBtn.addEventListener('click', function () { handlers.onNavigate('create'); });
     actions.appendChild(newBtn);
@@ -2931,31 +3355,32 @@
     detailsEl.appendChild(el('summary', 'review-summary-toggle', t('results.reviewAll', { count: state.exam.questions.length })));
     detailsEl.appendChild(el('h2', 'section-title print-only', t('results.printAnswerKey')));
 
+    var bookmarksMap = (state && state.bookmarks) || {};
+    var activeResFilter = (state && typeof state.resultsFilter === 'string') ? state.resultsFilter : resultsFilter;
+    if (activeResFilter !== 'missed' && activeResFilter !== 'bookmarked') activeResFilter = 'all';
+
     var allCount = state.exam.questions.length;
-    var weakCount = 0;
-    var correctCount = 0;
-    state.exam.questions.forEach(function (q) {
-      var g = state.grades[q.id];
-      if (g && g.verdict === 'correct') correctCount++;
-      else weakCount++;
-    });
+    var missedCount = app.Storage.filterResultsQuestions(state.exam.questions, state.grades, bookmarksMap, 'missed').length;
+    var bookmarkedCount = app.Storage.filterResultsQuestions(state.exam.questions, state.grades, bookmarksMap, 'bookmarked').length;
 
     var filterRow = el('div', 'filter-pills-row');
     var itemsWrap = el('div', 'review-items');
 
     function renderReviewList(activeFilter) {
       itemsWrap.replaceChildren();
-      var shown = 0;
-      state.exam.questions.forEach(function (q, idx) {
+      var filteredList = app.Storage.filterResultsQuestions(state.exam.questions, state.grades, bookmarksMap, activeFilter);
+      if (filteredList.length === 0) {
+        itemsWrap.appendChild(el('p', 'field-hint', t('results.noFilterMatch')));
+        return;
+      }
+      filteredList.forEach(function (q) {
+        var idx = state.exam.questions.indexOf(q);
         var g = state.grades[q.id];
-        var isCorrect = Boolean(g && g.verdict === 'correct');
-        if (activeFilter === 'weak' && isCorrect) return;
-        if (activeFilter === 'correct' && !isCorrect) return;
-        shown++;
 
         var card = el('div', 'review-card');
         var head = el('div', 'review-card-head');
-        head.appendChild(el('strong', '', 'Q' + (idx + 1) + ' · ' + q.topicTag));
+        var headTitle = 'Q' + (idx + 1) + ' · ' + q.topicTag + (bookmarksMap[q.id] ? ' ★' : '');
+        head.appendChild(el('strong', '', headTitle));
         var verdictText = g
           ? (g.verdict === 'correct' ? t('study.verdictCorrect')
             : g.verdict === 'partial' ? t('results.partialScore', { score: app.Grader.formatPoints(g.score) })
@@ -3013,32 +3438,32 @@
         }
         itemsWrap.appendChild(card);
       });
-      if (shown === 0) {
-        itemsWrap.appendChild(el('p', 'field-hint', t('results.noFilterMatch')));
-      }
     }
 
     [
       { id: 'all', label: t('results.filterAll', { count: allCount }) },
-      { id: 'weak', label: t('results.filterWeak', { count: weakCount }) },
-      { id: 'correct', label: t('results.filterCorrect', { count: correctCount }) }
+      { id: 'missed', label: t('results.filterMissed', { count: missedCount }) },
+      { id: 'bookmarked', label: t('results.filterBookmarked', { count: bookmarkedCount }) }
     ].forEach(function (fItem) {
       var fp = el('button', 'filter-pill', fItem.label);
       fp.type = 'button';
-      fp.setAttribute('aria-pressed', resultsFilter === fItem.id ? 'true' : 'false');
+      fp.setAttribute('aria-pressed', activeResFilter === fItem.id ? 'true' : 'false');
       fp.addEventListener('click', function () {
         resultsFilter = fItem.id;
         var allPills = filterRow.querySelectorAll('.filter-pill');
         for (var k = 0; k < allPills.length; k++) {
           allPills[k].setAttribute('aria-pressed', allPills[k] === fp ? 'true' : 'false');
         }
-        renderReviewList(resultsFilter);
+        renderReviewList(fItem.id);
+        if (handlers.onChangeResultsFilter) {
+          handlers.onChangeResultsFilter(fItem.id);
+        }
       });
       filterRow.appendChild(fp);
     });
 
     detailsEl.appendChild(filterRow);
-    renderReviewList(resultsFilter);
+    renderReviewList(activeResFilter);
     detailsEl.appendChild(itemsWrap);
     sheet.appendChild(detailsEl);
 
@@ -3048,34 +3473,9 @@
     applyViewTransition('results', '.topic-row');
   }
 
-  function renderHistoryView(vm, handlers) {
-    setDocumentTitle(t('title.history'));
-    updateSidebarNav('history');
-
-    var frag = document.createDocumentFragment();
-    var stack = el('div', 'dashboard-stack');
-
-    var head = el('div', 'page-header-row');
-    var lockup = el('div', 'page-title-lockup');
-    var tile = el('span', 'badge-tile badge-tile--green');
-    tile.appendChild(svgIcon(ICONS.clock, 20));
-    lockup.appendChild(tile);
-    var titleCol = el('div');
-    titleCol.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', t('history.eyebrow')));
-    titleCol.appendChild(el('h1', 'view-heading', t('history.title')));
-    titleCol.appendChild(el('p', 'view-subline', t('history.sub')));
-    lockup.appendChild(titleCol);
-    head.appendChild(lockup);
-
-    if (vm.history.length > 0) {
-      var clearAll = el('button', 'btn-danger-ghost btn-compact', t('history.clearAll'));
-      clearAll.type = 'button';
-      clearAll.addEventListener('click', handlers.onClearHistory);
-      head.appendChild(clearAll);
-    }
-    stack.appendChild(head);
-
-    if (vm.history.length === 0) {
+  function buildHistoryItemsList(vm, historyQuery, handlers) {
+    var allHistory = Array.isArray(vm.history) ? vm.history : [];
+    if (allHistory.length === 0) {
       var empty = el('div', 'empty-state-card');
       empty.appendChild(el('p', 'banner-title', t('history.emptyTitle')));
       empty.appendChild(el('p', 'banner-sub', t('history.emptySub')));
@@ -3083,71 +3483,67 @@
       cta.type = 'button';
       cta.addEventListener('click', function () { handlers.onNavigate('create'); });
       empty.appendChild(cta);
-      stack.appendChild(empty);
-    } else {
-      var list = el('div', 'activity-list');
-      vm.history.forEach(function (entry) {
-        var card = el('article', 'history-item-card');
-        var left = el('div', 'activity-card-left');
-        var pct = entry.summary.percentage;
-        var letter = entry.summary.letterGrade || app.Grader.gradeToLetter(pct);
-        var tone = pct >= 80 ? 'grade-badge--strong' : pct >= 60 ? 'grade-badge--mid' : 'grade-badge--low';
-        left.appendChild(el('span', 'grade-badge ' + tone, letter));
-
-        var info = el('div');
-        info.appendChild(el('p', 'activity-title', entry.exam.examTitle));
-        info.appendChild(el('p', 'activity-meta', pct + '% (' + app.Grader.formatPoints(entry.summary.totalPoints) + '/' + app.Grader.formatPoints(entry.summary.maxPoints) + ') · ' + formatDateLabel(entry.completedAt)));
-        left.appendChild(info);
-        card.appendChild(left);
-
-        var actions = el('div', 'history-item-actions');
-        if (entry.summary.weakTopics && entry.summary.weakTopics.length > 0 && entry.notes) {
-          var drillBtn = el('button', 'btn-secondary btn-compact', t('home.focusWeakBtn'));
-          drillBtn.type = 'button';
-          drillBtn.addEventListener('click', function () { handlers.onReDrillFromHistory(entry.id); });
-          actions.appendChild(drillBtn);
-        }
-        var revBtn = el('button', 'btn-primary btn-compact', t('history.review'));
-        revBtn.type = 'button';
-        revBtn.addEventListener('click', function () { handlers.onOpenHistoryEntry(entry.id); });
-        actions.appendChild(revBtn);
-
-        var delBtn = el('button', 'btn-ghost', t('history.remove'));
-        delBtn.type = 'button';
-        delBtn.addEventListener('click', function () { handlers.onDeleteHistoryEntry(entry.id); });
-        actions.appendChild(delBtn);
-
-        card.appendChild(actions);
-        list.appendChild(card);
-      });
-      stack.appendChild(list);
+      return empty;
     }
 
-    frag.appendChild(stack);
-    els.viewRoot.replaceChildren(frag);
-    applyViewTransition('history', '.history-item-card');
+    var filtered = app.Storage.filterHistoryEntries(allHistory, historyQuery || '');
+    if (filtered.length === 0) {
+      var noMatch = el('div', 'empty-state-card');
+      noMatch.appendChild(el('p', 'banner-sub', t('progress.historyNoMatch')));
+      return noMatch;
+    }
+
+    var list = el('div', 'activity-list');
+    filtered.forEach(function (entry) {
+      var card = el('article', 'history-item-card');
+      var left = el('div', 'activity-card-left');
+      var pct = entry.summary.percentage;
+      var letter = entry.summary.letterGrade || app.Grader.gradeToLetter(pct);
+      var tone = pct >= 80 ? 'grade-badge--strong' : pct >= 60 ? 'grade-badge--mid' : 'grade-badge--low';
+      left.appendChild(el('span', 'grade-badge ' + tone, letter));
+
+      var info = el('div');
+      info.appendChild(el('p', 'activity-title', entry.exam.examTitle));
+      info.appendChild(el('p', 'activity-meta', pct + '% (' + app.Grader.formatPoints(entry.summary.totalPoints) + '/' + app.Grader.formatPoints(entry.summary.maxPoints) + ') · ' + formatDateLabel(entry.completedAt)));
+      left.appendChild(info);
+      card.appendChild(left);
+
+      var actions = el('div', 'history-item-actions');
+      if (entry.summary.weakTopics && entry.summary.weakTopics.length > 0 && entry.notes) {
+        var drillBtn = el('button', 'btn-secondary btn-compact', t('home.focusWeakBtn'));
+        drillBtn.type = 'button';
+        drillBtn.addEventListener('click', function () { handlers.onReDrillFromHistory(entry.id); });
+        actions.appendChild(drillBtn);
+      }
+      var revBtn = el('button', 'btn-primary btn-compact', t('history.review'));
+      revBtn.type = 'button';
+      revBtn.addEventListener('click', function () { handlers.onOpenHistoryEntry(entry.id); });
+      actions.appendChild(revBtn);
+
+      var delBtn = el('button', 'btn-ghost', t('history.remove'));
+      delBtn.type = 'button';
+      delBtn.addEventListener('click', function () { handlers.onDeleteHistoryEntry(entry.id); });
+      actions.appendChild(delBtn);
+
+      card.appendChild(actions);
+      list.appendChild(card);
+    });
+    return list;
   }
 
-  function renderStatsView(vm, handlers) {
-    setDocumentTitle(t('title.stats'));
-    updateSidebarNav('stats');
+  function updateHistoryListInPlace(vm, appState, handlers) {
+    if (!els.viewRoot) return;
+    var slot = els.viewRoot.querySelector('.history-list-slot');
+    if (!slot) {
+      renderProgressView(vm, appState, handlers);
+      return;
+    }
+    slot.replaceChildren(buildHistoryItemsList(vm, (appState && appState.historyQuery) || '', handlers));
+  }
 
+  function buildAnalyticsPanel(vm, handlers) {
     var stats = vm.stats;
-    var frag = document.createDocumentFragment();
-    var stack = el('div', 'dashboard-stack');
-
-    var head = el('div', 'page-header-row');
-    var lockup = el('div', 'page-title-lockup');
-    var tile = el('span', 'badge-tile badge-tile--green');
-    tile.appendChild(svgIcon(ICONS.chart, 20));
-    lockup.appendChild(tile);
-    var titleCol = el('div');
-    titleCol.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', t('stats.eyebrow')));
-    titleCol.appendChild(el('h1', 'view-heading', t('stats.title')));
-    titleCol.appendChild(el('p', 'view-subline', t('stats.sub')));
-    lockup.appendChild(titleCol);
-    head.appendChild(lockup);
-    stack.appendChild(head);
+    var wrap = el('div', 'dashboard-stack');
 
     var grid = el('div', 'kpi-grid-4');
 
@@ -3183,10 +3579,7 @@
     i3.appendChild(svgIcon(ICONS.flame, 17));
     h3.appendChild(i3);
     c3.appendChild(h3);
-    var sRow = el('div', 'kpi-value-row');
-    sRow.appendChild(el('span', 'kpi-value', String(stats.streakDays)));
-    sRow.appendChild(el('span', 'kpi-unit', 'd'));
-    c3.appendChild(sRow);
+    c3.appendChild(el('p', 'kpi-value', stats.streakDays + 'd'));
     c3.appendChild(el('p', 'kpi-sub', stats.streakDays > 0 ? t('stats.streakDaysSub') : t('home.streakStart')));
     grid.appendChild(c3);
 
@@ -3201,9 +3594,9 @@
     c4.appendChild(el('p', 'kpi-sub', (stats.dueFlashcardsCount || 0) > 0 ? t('stats.dueCardsSub') : t('stats.dueCardsZero')));
     grid.appendChild(c4);
 
-    stack.appendChild(grid);
+    wrap.appendChild(grid);
 
-    // Insights Grid: Pure SVG Score Trend (Area + Line + Hover Dots) + Cross-Test Topic Mastery Bars
+    // Insights Grid: Pure SVG Score Trend (Theme-aware var(--accent-fill)) + Cross-Test Topic Mastery Bars
     var insights = el('div', 'stats-insights-grid');
 
     var trendCard = el('article', 'trend-card');
@@ -3238,7 +3631,6 @@
       svgTrend.setAttribute('role', 'img');
       svgTrend.setAttribute('aria-label', t('stats.trendTitle'));
 
-      // Deep Forest (#2E5144) vertical area gradient
       var defs = document.createElementNS(SVG_NS, 'defs');
       var grad = document.createElementNS(SVG_NS, 'linearGradient');
       grad.setAttribute('id', 'openstudy-trend-area-grad');
@@ -3248,11 +3640,11 @@
       grad.setAttribute('y2', '1');
       var stopTop = document.createElementNS(SVG_NS, 'stop');
       stopTop.setAttribute('offset', '0%');
-      stopTop.setAttribute('stop-color', '#2E5144');
+      stopTop.setAttribute('stop-color', 'var(--accent-fill)');
       stopTop.setAttribute('stop-opacity', '0.28');
       var stopBottom = document.createElementNS(SVG_NS, 'stop');
       stopBottom.setAttribute('offset', '100%');
-      stopBottom.setAttribute('stop-color', '#2E5144');
+      stopBottom.setAttribute('stop-color', 'var(--accent-fill)');
       stopBottom.setAttribute('stop-opacity', '0.02');
       grad.appendChild(stopTop);
       grad.appendChild(stopBottom);
@@ -3306,7 +3698,7 @@
       var linePath = document.createElementNS(SVG_NS, 'path');
       linePath.setAttribute('d', lineD);
       linePath.setAttribute('fill', 'none');
-      linePath.setAttribute('stroke', '#2E5144');
+      linePath.setAttribute('stroke', 'var(--accent-fill)');
       linePath.setAttribute('stroke-width', '2.5');
       linePath.setAttribute('stroke-linecap', 'round');
       linePath.setAttribute('stroke-linejoin', 'round');
@@ -3414,7 +3806,7 @@
       weakCard.appendChild(masteryList);
     }
     insights.appendChild(weakCard);
-    stack.appendChild(insights);
+    wrap.appendChild(insights);
 
     var subjCard = el('article', 'highlight-subject-card');
     var subjTile = el('span', 'badge-tile badge-tile--green');
@@ -3424,31 +3816,93 @@
     subjText.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', t('stats.topTopicLabel')));
     subjText.appendChild(el('p', 'banner-title', stats.topSubject || t('stats.topTopicEmpty')));
     subjCard.appendChild(subjText);
-    stack.appendChild(subjCard);
+    wrap.appendChild(subjCard);
 
-    var actHead = el('div', 'section-header-row');
-    var actTitle = el('h2', 'section-heading-group');
-    actTitle.appendChild(svgIcon(ICONS.book, 18));
-    actTitle.appendChild(el('span', '', t('stats.recentTitle')));
-    actHead.appendChild(actTitle);
-    stack.appendChild(actHead);
+    return wrap;
+  }
 
-    var actList = el('div', 'activity-list');
-    if (vm.history.length === 0) {
-      var empty = el('div', 'empty-state-card');
-      empty.appendChild(el('p', 'banner-title', t('stats.emptyTitle')));
-      empty.appendChild(el('p', 'banner-sub', t('stats.emptySub')));
-      actList.appendChild(empty);
-    } else {
-      vm.history.slice(0, 6).forEach(function (entry) {
-        actList.appendChild(buildActivityCard(entry, handlers, true));
+  function renderProgressView(vm, appState, handlers) {
+    var activeTab = (appState && appState.progressTab) === 'history' ? 'history' : 'analytics';
+    setDocumentTitle(activeTab === 'history' ? t('title.history') : t('title.progress'));
+    updateSidebarNav('progress');
+
+    var frag = document.createDocumentFragment();
+    var stack = el('div', 'dashboard-stack');
+
+    var head = el('div', 'page-header-row');
+    var lockup = el('div', 'page-title-lockup');
+    var tile = el('span', 'badge-tile badge-tile--green');
+    tile.appendChild(svgIcon(activeTab === 'history' ? ICONS.clock : ICONS.chart, 20));
+    lockup.appendChild(tile);
+    var titleCol = el('div');
+    titleCol.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', t('progress.eyebrow')));
+    titleCol.appendChild(el('h1', 'view-heading', t('progress.title')));
+    titleCol.appendChild(el('p', 'view-subline', t('progress.sub')));
+    lockup.appendChild(titleCol);
+    head.appendChild(lockup);
+
+    var tablist = el('div', 'progress-tabs');
+    tablist.setAttribute('role', 'tablist');
+    var tabAnalytics = el('button', 'progress-tab-btn', t('progress.tabAnalytics'));
+    tabAnalytics.type = 'button';
+    tabAnalytics.setAttribute('role', 'tab');
+    tabAnalytics.setAttribute('aria-selected', activeTab === 'analytics' ? 'true' : 'false');
+    tabAnalytics.addEventListener('click', function () {
+      if (handlers.onChangeProgressTab) handlers.onChangeProgressTab('analytics');
+    });
+    tablist.appendChild(tabAnalytics);
+
+    var tabHistory = el('button', 'progress-tab-btn', t('progress.tabHistory', { count: vm.history.length }));
+    tabHistory.type = 'button';
+    tabHistory.setAttribute('role', 'tab');
+    tabHistory.setAttribute('aria-selected', activeTab === 'history' ? 'true' : 'false');
+    tabHistory.addEventListener('click', function () {
+      if (handlers.onChangeProgressTab) handlers.onChangeProgressTab('history');
+    });
+    tablist.appendChild(tabHistory);
+    head.appendChild(tablist);
+    stack.appendChild(head);
+
+    if (activeTab === 'history') {
+      var histToolbar = el('div', 'history-toolbar');
+      var hSearchWrap = el('div', 'library-search-wrap');
+      var hSearch = el('input', 'text-input');
+      hSearch.type = 'search';
+      hSearch.placeholder = t('progress.historySearchPlaceholder');
+      hSearch.setAttribute('aria-label', t('progress.historySearchPlaceholder'));
+      hSearch.value = (appState && appState.historyQuery) || '';
+      hSearch.addEventListener('input', function () {
+        if (handlers.onHistorySearch) handlers.onHistorySearch(hSearch.value);
       });
+      hSearchWrap.appendChild(hSearch);
+      histToolbar.appendChild(hSearchWrap);
+
+      if (vm.history.length > 0) {
+        var clearAll = el('button', 'btn-danger-ghost btn-compact', t('history.clearAll'));
+        clearAll.type = 'button';
+        clearAll.addEventListener('click', handlers.onClearHistory);
+        histToolbar.appendChild(clearAll);
+      }
+      stack.appendChild(histToolbar);
+
+      var histSlot = el('div', 'history-list-slot');
+      histSlot.appendChild(buildHistoryItemsList(vm, (appState && appState.historyQuery) || '', handlers));
+      stack.appendChild(histSlot);
+    } else {
+      stack.appendChild(buildAnalyticsPanel(vm, handlers));
     }
-    stack.appendChild(actList);
 
     frag.appendChild(stack);
     els.viewRoot.replaceChildren(frag);
-    applyViewTransition('stats', '.kpi-card, .trend-card, .weak-topics-card');
+    applyViewTransition('progress-' + activeTab, activeTab === 'history' ? '.history-item-card' : '.kpi-card, .trend-card, .weak-topics-card');
+  }
+
+  function renderHistoryView(vm, handlers) {
+    renderProgressView(vm, { progressTab: 'history', historyQuery: '' }, handlers);
+  }
+
+  function renderStatsView(vm, handlers) {
+    renderProgressView(vm, { progressTab: 'analytics', historyQuery: '' }, handlers);
   }
 
   function renderFlashcardsView(fcState, handlers) {
@@ -3456,23 +3910,7 @@
     updateSidebarNav('create');
 
     var frag = document.createDocumentFragment();
-    var stack = el('div', 'dashboard-stack');
-
-    var topRow = el('div', 'page-header-row');
-    var lockup = el('div', 'page-title-lockup');
-    var tile = el('span', 'badge-tile badge-tile--purple');
-    tile.appendChild(svgIcon(ICONS.layers, 20));
-    lockup.appendChild(tile);
-    var tCol = el('div');
-    tCol.appendChild(el('h1', 'view-heading', (fcState.title || t('flashcards.title'))));
-    tCol.appendChild(el('p', 'view-subline', t('flashcards.dueMeta', {
-      due: fcState.queue.length,
-      total: fcState.allCards.length
-    })));
-    lockup.appendChild(tCol);
-    topRow.appendChild(lockup);
-
-    var topBtns = el('div', 'study-top-actions');
+    var fcRightNodes = [];
     if (fcState.queue.length > 0 && app.Ingest && app.Ingest.isSpeechSupported()) {
       var cardObj = fcState.queue[0];
       var speakFcBtn = el('button', 'btn-secondary btn-compact');
@@ -3482,14 +3920,21 @@
       speakFcBtn.addEventListener('click', function () {
         handlers.onToggleSpeak(fcState.flipped ? cardObj.back : cardObj.front, fcState.detectedLanguage);
       });
-      topBtns.appendChild(speakFcBtn);
+      fcRightNodes.push(speakFcBtn);
     }
-    var backBtn = el('button', 'btn-secondary btn-compact', t('flashcards.backBtn'));
-    backBtn.type = 'button';
-    backBtn.addEventListener('click', function () { handlers.onNavigate('create'); });
-    topBtns.appendChild(backBtn);
-    topRow.appendChild(topBtns);
-    stack.appendChild(topRow);
+
+    frag.appendChild(buildFocusBar({
+      title: fcState.title || t('flashcards.title'),
+      exitLabel: t('focus.exit'),
+      exitTitle: t('flashcards.backBtn'),
+      onExit: function () {
+        if (handlers.onExitFocusMode) handlers.onExitFocusMode();
+        else if (handlers.onNavigate) handlers.onNavigate('home');
+      },
+      rightNodes: fcRightNodes
+    }));
+
+    var workspace = el('div', 'fc-workspace');
 
     if (fcState.allCards.length === 0) {
       var empty = el('div', 'empty-state-card');
@@ -3511,7 +3956,7 @@
         fcDemoRow.appendChild(goSvBtn);
       }
       empty.appendChild(fcDemoRow);
-      stack.appendChild(empty);
+      workspace.appendChild(empty);
     } else if (fcState.queue.length === 0) {
       var done = el('div', 'empty-state-card');
       done.appendChild(el('p', 'banner-title', t('flashcards.doneTitle')));
@@ -3520,9 +3965,26 @@
       allBtn.type = 'button';
       allBtn.addEventListener('click', handlers.onReviewAllFlashcards);
       done.appendChild(allBtn);
-      stack.appendChild(done);
+      workspace.appendChild(done);
     } else {
       var card = fcState.queue[0];
+
+      var masteryRow = el('div', 'fc-mastery-row');
+      masteryRow.appendChild(el('span', '', t('flashcards.dueMeta', {
+        due: fcState.queue.length,
+        total: fcState.allCards.length
+      })));
+      masteryRow.appendChild(el('span', '', t('flashcards.shortcutsLegend')));
+      workspace.appendChild(masteryRow);
+
+      var progTrack = el('div', 'progress-track');
+      var progFill = el('div', 'progress-fill');
+      var totalCards = Math.max(1, fcState.allCards.length);
+      var completedCards = Math.max(0, fcState.allCards.length - fcState.queue.length);
+      progFill.style.transform = 'scaleX(' + Math.max(0.06, completedCards / totalCards) + ')';
+      progTrack.appendChild(progFill);
+      workspace.appendChild(progTrack);
+
       var stage = el('div', 'fc-stage');
       var cardBtn = el('button', 'fc-card' + (fcState.flipped ? ' fc-card--flipped' : ''));
       cardBtn.type = 'button';
@@ -3554,30 +4016,61 @@
       }
       cardBtn.appendChild(backFace);
       stage.appendChild(cardBtn);
-      stack.appendChild(stage);
+      workspace.appendChild(stage);
 
-      if (fcState.flipped) {
-        var rateRow = el('div', 'fc-ratings-row');
-        [
-          { rating: 0, cls: 'fc-rating-btn--again', label: t('flashcards.rateAgain'), key: '1' },
-          { rating: 1, cls: 'fc-rating-btn--hard', label: t('flashcards.rateHard'), key: '2' },
-          { rating: 2, cls: 'fc-rating-btn--good', label: t('flashcards.rateGood'), key: '3' },
-          { rating: 3, cls: 'fc-rating-btn--easy', label: t('flashcards.rateEasy'), key: '4' }
-        ].forEach(function (r) {
-          var rb = el('button', 'fc-rating-btn ' + r.cls);
-          rb.type = 'button';
-          rb.appendChild(el('span', '', r.label));
-          rb.appendChild(el('span', 'field-hint', '[' + r.key + ']'));
-          rb.addEventListener('click', function () {
-            handlers.onRateFlashcard(fcState.setId, card.id, r.rating);
-          });
-          rateRow.appendChild(rb);
+      var footerSlot = el('div', 'fc-footer-slot');
+
+      var revealLayer = el('div', 'fc-footer-layer');
+      revealLayer.hidden = Boolean(fcState.flipped);
+      var revealRow = el('div', 'fc-reveal-row');
+      var prevCardBtn = el('button', 'btn-secondary', t('flashcards.prevCard'));
+      prevCardBtn.type = 'button';
+      prevCardBtn.disabled = fcState.queue.length <= 1;
+      prevCardBtn.addEventListener('click', function () {
+        if (handlers.onPrevFlashcard) handlers.onPrevFlashcard();
+      });
+      revealRow.appendChild(prevCardBtn);
+
+      var revealBtn = el('button', 'btn-primary', t('flashcards.flipBtn') + ' (' + t('flashcards.revealHint') + ')');
+      revealBtn.type = 'button';
+      revealBtn.addEventListener('click', handlers.onFlipFlashcard);
+      revealRow.appendChild(revealBtn);
+
+      var skipCardBtn = el('button', 'btn-secondary', t('flashcards.nextCard'));
+      skipCardBtn.type = 'button';
+      skipCardBtn.disabled = fcState.queue.length <= 1;
+      skipCardBtn.addEventListener('click', function () {
+        if (handlers.onNextFlashcard) handlers.onNextFlashcard();
+      });
+      revealRow.appendChild(skipCardBtn);
+      revealLayer.appendChild(revealRow);
+      footerSlot.appendChild(revealLayer);
+
+      var rateLayer = el('div', 'fc-footer-layer');
+      rateLayer.hidden = !fcState.flipped;
+      var rateRow = el('div', 'fc-ratings-row');
+      [
+        { rating: 0, cls: 'fc-rating-btn--again', label: t('flashcards.rateAgain'), key: '1' },
+        { rating: 1, cls: 'fc-rating-btn--hard', label: t('flashcards.rateHard'), key: '2' },
+        { rating: 2, cls: 'fc-rating-btn--good', label: t('flashcards.rateGood'), key: '3' },
+        { rating: 3, cls: 'fc-rating-btn--easy', label: t('flashcards.rateEasy'), key: '4' }
+      ].forEach(function (r) {
+        var rb = el('button', 'fc-rating-btn ' + r.cls);
+        rb.type = 'button';
+        rb.appendChild(el('span', '', r.label));
+        rb.appendChild(el('span', 'field-hint', '[' + r.key + ']'));
+        rb.addEventListener('click', function () {
+          handlers.onRateFlashcard(fcState.setId, card.id, r.rating);
         });
-        stack.appendChild(rateRow);
-      }
+        rateRow.appendChild(rb);
+      });
+      rateLayer.appendChild(rateRow);
+      footerSlot.appendChild(rateLayer);
+
+      workspace.appendChild(footerSlot);
     }
 
-    frag.appendChild(stack);
+    frag.appendChild(workspace);
     els.viewRoot.replaceChildren(frag);
     applyViewTransition('flashcards');
   }
@@ -3588,20 +4081,7 @@
 
     var sheetData = cramState.cramSheet;
     var frag = document.createDocumentFragment();
-    var stack = el('div', 'dashboard-stack');
-
-    var topRow = el('div', 'page-header-row');
-    var lockup = el('div', 'page-title-lockup');
-    var tile = el('span', 'badge-tile badge-tile--green');
-    tile.appendChild(svgIcon(ICONS.doc, 20));
-    lockup.appendChild(tile);
-    var tCol = el('div');
-    tCol.appendChild(el('p', 'eyebrow-label eyebrow-label--muted', t('cram.title')));
-    tCol.appendChild(el('h1', 'view-heading', sheetData ? sheetData.title : t('cram.title')));
-    lockup.appendChild(tCol);
-    topRow.appendChild(lockup);
-
-    var topBtns = el('div', 'study-top-actions');
+    var cramRightNodes = [];
     if (sheetData && app.Ingest && app.Ingest.isSpeechSupported()) {
       var speakCramBtn = el('button', 'btn-secondary btn-compact');
       speakCramBtn.type = 'button';
@@ -3611,31 +4091,41 @@
         var spoken = sheetData.title + '. ' + sheetData.overview;
         handlers.onToggleSpeak(spoken, sheetData.detectedLanguage);
       });
-      topBtns.appendChild(speakCramBtn);
+      cramRightNodes.push(speakCramBtn);
     }
     var printBtn = el('button', 'btn-secondary btn-compact');
     printBtn.type = 'button';
     printBtn.appendChild(svgIcon(ICONS.printer, 15));
     printBtn.appendChild(el('span', '', t('cram.printBtn')));
     printBtn.addEventListener('click', function () { window.print(); });
-    topBtns.appendChild(printBtn);
+    cramRightNodes.push(printBtn);
 
-    var backBtn = el('button', 'btn-secondary btn-compact', t('cram.backBtn'));
-    backBtn.type = 'button';
-    backBtn.addEventListener('click', function () { handlers.onNavigate('create'); });
-    topBtns.appendChild(backBtn);
-    topRow.appendChild(topBtns);
-    stack.appendChild(topRow);
+    frag.appendChild(buildFocusBar({
+      title: sheetData ? sheetData.title : t('cram.title'),
+      exitLabel: t('focus.exit'),
+      exitTitle: t('cram.backBtn'),
+      onExit: function () {
+        if (handlers.onExitFocusMode) handlers.onExitFocusMode();
+        else if (handlers.onNavigate) handlers.onNavigate('home');
+      },
+      badges: [el('span', 'focus-mode-pill', t('cram.title'))],
+      rightNodes: cramRightNodes
+    }));
+
+    var workspace = el('div', 'cram-workspace');
 
     if (sheetData) {
       var cramWrap = el('div', 'cram-sheet');
 
-      var ovSec = el('section', 'cram-section');
+      var ovSec = el('section', 'cram-section cram-section--wide');
       ovSec.appendChild(el('h2', 'section-heading-group', t('cram.overviewTitle')));
       ovSec.appendChild(formattedEl('p', 'feedback-copy', sheetData.overview));
       cramWrap.appendChild(ovSec);
 
-      if (Array.isArray(sheetData.keyTerms) && sheetData.keyTerms.length > 0) {
+      var hasTerms = Array.isArray(sheetData.keyTerms) && sheetData.keyTerms.length > 0;
+      var hasFormulas = Array.isArray(sheetData.formulasAndRules) && sheetData.formulasAndRules.length > 0;
+
+      if (hasTerms) {
         var termSec = el('section', 'cram-section');
         termSec.appendChild(el('h2', 'section-heading-group', t('cram.termsTitle')));
         var termGrid = el('div', 'cram-grid');
@@ -3650,7 +4140,7 @@
         cramWrap.appendChild(termSec);
       }
 
-      if (Array.isArray(sheetData.formulasAndRules) && sheetData.formulasAndRules.length > 0) {
+      if (hasFormulas) {
         var formSec = el('section', 'cram-section');
         formSec.appendChild(el('h2', 'section-heading-group', t('cram.formulasTitle')));
         var formGrid = el('div', 'cram-grid');
@@ -3667,7 +4157,7 @@
       }
 
       if (Array.isArray(sheetData.commonPitfalls) && sheetData.commonPitfalls.length > 0) {
-        var pitSec = el('section', 'cram-section');
+        var pitSec = el('section', 'cram-section' + (hasTerms && hasFormulas ? ' cram-section--wide' : ''));
         pitSec.appendChild(el('h2', 'section-heading-group', t('cram.pitfallsTitle')));
         var pitGrid = el('div', 'cram-grid');
         sheetData.commonPitfalls.forEach(function (cp) {
@@ -3681,10 +4171,10 @@
         cramWrap.appendChild(pitSec);
       }
 
-      stack.appendChild(cramWrap);
+      workspace.appendChild(cramWrap);
     }
 
-    frag.appendChild(stack);
+    frag.appendChild(workspace);
     els.viewRoot.replaceChildren(frag);
     applyViewTransition('cram', '.cram-section');
   }
@@ -3702,9 +4192,12 @@
     updateAIStatus: updateAIStatus,
     updateProfileDisplay: updateProfileDisplay,
     setSidebarCollapsed: setSidebarCollapsed,
+    setFocusMode: setFocusMode,
     syncSidebarTooltips: syncSidebarTooltips,
     updateStudyTimerDisplay: updateStudyTimerDisplay,
     updateStudyProgressInPlace: updateStudyProgressInPlace,
+    updateLibraryResultsInPlace: updateLibraryResultsInPlace,
+    updateHistoryListInPlace: updateHistoryListInPlace,
     openAIConnectModal: openAIConnectModal,
     refreshAIConnectModal: refreshAIConnectModal,
     closeAIConnectModal: closeAIConnectModal,
@@ -3716,9 +4209,11 @@
     closeNotesRefModal: closeNotesRefModal,
     announce: announce,
     renderHomeView: renderHomeView,
+    renderLibraryView: renderLibraryView,
     renderCreateView: renderCreateView,
     renderStudyView: renderStudyView,
     renderResultsView: renderResultsView,
+    renderProgressView: renderProgressView,
     renderHistoryView: renderHistoryView,
     renderStatsView: renderStatsView,
     renderFlashcardsView: renderFlashcardsView,

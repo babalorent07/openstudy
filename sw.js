@@ -1,10 +1,12 @@
-var CACHE_NAME = 'openstudy-static-v3';
+var CACHE_NAME = 'openstudy-static-v4';
 var ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './styles/tokens.css',
-  './styles/app.css',
+  './styles/shell.css',
+  './styles/views.css',
+  './styles/study.css',
   './js/storage.js',
   './js/i18n.js',
   './js/ingest.js',

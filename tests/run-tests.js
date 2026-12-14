@@ -510,6 +510,94 @@
   // --- 11. UI Modals (Escape, Backdrop, Focus Restoration) & Live Progress Updates ---
   test('UI modals support Escape, backdrop click, focus restoration, and instant progress updates', function () {
     var focusedNode = null;
+    function matchesSimpleSelector(node, sel) {
+      if (!node || typeof node !== 'object' || !node.tagName || node.tagName === 'FRAGMENT') return false;
+      var s = sel.trim();
+      if (!s) return false;
+      // Support compound selectors like button.nav-item[data-nav="home"] or .a.b
+      var rest = s;
+      var tagMatch = rest.match(/^[a-zA-Z][a-zA-Z0-9_-]*/);
+      if (tagMatch) {
+        if (String(node.tagName).toUpperCase() !== tagMatch[0].toUpperCase()) return false;
+        rest = rest.slice(tagMatch[0].length);
+      }
+      while (rest.length > 0) {
+        if (rest.charAt(0) === '#') {
+          var idM = rest.slice(1).match(/^[a-zA-Z0-9_-]+/);
+          if (!idM || node.id !== idM[0]) return false;
+          rest = rest.slice(1 + idM[0].length);
+        } else if (rest.charAt(0) === '.') {
+          var clsM = rest.slice(1).match(/^[a-zA-Z0-9_-]+/);
+          if (!clsM) return false;
+          var clsList = typeof node.className === 'string' ? node.className.split(/\s+/) : [];
+          if (clsList.indexOf(clsM[0]) === -1 && !(node.classList && node.classList.contains(clsM[0]))) return false;
+          rest = rest.slice(1 + clsM[0].length);
+        } else if (rest.charAt(0) === '[') {
+          var endBr = rest.indexOf(']');
+          if (endBr === -1) return false;
+          var inner = rest.slice(1, endBr);
+          var eqIdx = inner.indexOf('=');
+          if (eqIdx === -1) {
+            if (!node.hasAttribute(inner.trim())) return false;
+          } else {
+            var attrName = inner.slice(0, eqIdx).trim();
+            var attrVal = inner.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+            var actual = node.getAttribute(attrName);
+            if (actual === null && (attrName === 'name' || attrName === 'type') && typeof node[attrName] === 'string') {
+              actual = node[attrName];
+            }
+            if (actual !== attrVal) return false;
+          }
+          rest = rest.slice(endBr + 1);
+        } else {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    function matchesSelectorChain(node, chain) {
+      var parts = chain.trim().split(/\s+/);
+      if (parts.length === 0) return false;
+      if (!matchesSimpleSelector(node, parts[parts.length - 1])) return false;
+      var cur = node.parentNode || null;
+      for (var i = parts.length - 2; i >= 0; i--) {
+        while (cur && !matchesSimpleSelector(cur, parts[i])) {
+          cur = cur.parentNode || null;
+        }
+        if (!cur) return false;
+        cur = cur.parentNode || null;
+      }
+      return true;
+    }
+
+    function queryTree(root, selector, firstOnly) {
+      var groups = String(selector || '').split(',');
+      var results = [];
+      function walk(node) {
+        if (!node || typeof node !== 'object') return false;
+        for (var g = 0; g < groups.length; g++) {
+          if (matchesSelectorChain(node, groups[g])) {
+            results.push(node);
+            if (firstOnly) return true;
+            break;
+          }
+        }
+        if (Array.isArray(node.children)) {
+          for (var i = 0; i < node.children.length; i++) {
+            if (walk(node.children[i]) && firstOnly) return true;
+          }
+        }
+        return false;
+      }
+      if (Array.isArray(root.children)) {
+        for (var i = 0; i < root.children.length; i++) {
+          if (walk(root.children[i]) && firstOnly) break;
+        }
+      }
+      return firstOnly ? (results[0] || null) : results;
+    }
+
     function makeFakeNode(tag, id) {
       var listeners = {};
       var attrs = {};
@@ -518,6 +606,7 @@
         tagName: String(tag || 'DIV').toUpperCase(),
         id: id || '',
         className: '',
+        parentNode: null,
         children: [],
         dataset: {},
         style: {},
@@ -526,12 +615,38 @@
         hidden: false,
         textContent: '',
         value: '',
-        setAttribute: function (k, v) { attrs[k] = String(v); },
+        setAttribute: function (k, v) {
+          var val = String(v);
+          attrs[k] = val;
+          if (k === 'id') this.id = val;
+          if (k === 'class') this.className = val;
+        },
         getAttribute: function (k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
         hasAttribute: function (k) { return Object.prototype.hasOwnProperty.call(attrs, k); },
         removeAttribute: function (k) { delete attrs[k]; },
-        appendChild: function (child) { this.children.push(child); return child; },
-        replaceChildren: function () { this.children = Array.prototype.slice.call(arguments); },
+        appendChild: function (child) {
+          if (child && child.tagName === 'FRAGMENT' && Array.isArray(child.children)) {
+            var self = this;
+            child.children.slice().forEach(function (c) { self.appendChild(c); });
+            return child;
+          }
+          if (child && typeof child === 'object') child.parentNode = this;
+          this.children.push(child);
+          return child;
+        },
+        replaceChildren: function () {
+          this.children = [];
+          for (var i = 0; i < arguments.length; i++) {
+            this.appendChild(arguments[i]);
+          }
+        },
+        remove: function () {
+          if (this.parentNode && Array.isArray(this.parentNode.children)) {
+            var idx = this.parentNode.children.indexOf(this);
+            if (idx !== -1) this.parentNode.children.splice(idx, 1);
+          }
+          this.parentNode = null;
+        },
         addEventListener: function (ev, fn) {
           if (!listeners[ev]) listeners[ev] = [];
           listeners[ev].push(fn);
@@ -542,8 +657,8 @@
         },
         focus: function () { focusedNode = this; globalThis.document.activeElement = this; },
         getClientRects: function () { return this.isConnected ? [{ width: 10, height: 10 }] : []; },
-        querySelector: function () { return null; },
-        querySelectorAll: function () { return []; },
+        querySelector: function (sel) { return queryTree(this, sel, true); },
+        querySelectorAll: function (sel) { return queryTree(this, sel, false); },
         showModal: function () { this.open = true; attrs.open = 'open'; },
         close: function () { this.open = false; delete attrs.open; },
         classList: {
@@ -576,9 +691,17 @@
     globalThis.document.createTextNode = function (txt) { return { textContent: String(txt) }; };
     globalThis.document.createDocumentFragment = function () { return makeFakeNode('fragment'); };
     globalThis.document.getElementById = function (id) { return getOrMake(id, id.indexOf('dialog') !== -1 ? 'dialog' : 'div'); };
+    globalThis.document.querySelector = function (sel) {
+      var list = globalThis.document.querySelectorAll(sel);
+      return list.length > 0 ? list[0] : null;
+    };
     globalThis.document.querySelectorAll = function (sel) {
+      var vr = getOrMake('view-root', 'div');
+      var found = vr.querySelectorAll(sel);
+      if (found.length > 0) return found;
       if (sel === '.question-nav-strip .q-dot') return dots;
-      return [];
+      var shell = getOrMake('app-shell', 'div');
+      return shell.querySelectorAll(sel);
     };
 
     load('js/motion.js');
@@ -947,6 +1070,608 @@
     app.Motion.animateDialogOpen(fakeDlg);
     assertEqual(captured, null, 'animateDialogOpen must skip animation when prefers-reduced-motion is reduce');
     globalThis.window.matchMedia = prevMatchMedia;
+  });
+
+  // --- 13. Dual-Mode Shell, Routing, Library, Progress, Flashcards & Bookmarks ---
+  test('Storage.normalizeRoute, resolveRouteFromHash, and isFocusView enforce 4-dest + Focus split', function () {
+    assert(typeof app.Storage.normalizeRoute === 'function', 'normalizeRoute must be exported');
+    assert(typeof app.Storage.resolveRouteFromHash === 'function', 'resolveRouteFromHash must be exported');
+    assert(typeof app.Storage.isFocusView === 'function', 'isFocusView must be exported');
+
+    assertEqual(app.Storage.normalizeRoute('history'), 'progress');
+    assertEqual(app.Storage.normalizeRoute('stats'), 'progress');
+    assertEqual(app.Storage.normalizeRoute('library'), 'library');
+    assertEqual(app.Storage.normalizeRoute('create'), 'create');
+    assertEqual(app.Storage.normalizeRoute('study'), 'study');
+    assertEqual(app.Storage.normalizeRoute('flashcards'), 'flashcards');
+    assertEqual(app.Storage.normalizeRoute('cram'), 'cram');
+    assertEqual(app.Storage.normalizeRoute('unknown_view'), 'home');
+
+    var hHist = app.Storage.resolveRouteFromHash('#history');
+    assertEqual(hHist.view, 'progress');
+    assertEqual(hHist.progressTab, 'history');
+
+    var hStats = app.Storage.resolveRouteFromHash('#stats');
+    assertEqual(hStats.view, 'progress');
+    assertEqual(hStats.progressTab, 'analytics');
+
+    var hLib = app.Storage.resolveRouteFromHash('#library');
+    assertEqual(hLib.view, 'library');
+    assertEqual(hLib.progressTab, null);
+
+    assertEqual(app.Storage.isFocusView('study'), true);
+    assertEqual(app.Storage.isFocusView('flashcards'), true);
+    assertEqual(app.Storage.isFocusView('cram'), true);
+    assertEqual(app.Storage.isFocusView('home'), false);
+    assertEqual(app.Storage.isFocusView('library'), false);
+    assertEqual(app.Storage.isFocusView('create'), false);
+    assertEqual(app.Storage.isFocusView('progress'), false);
+    assertEqual(app.Storage.isFocusView('results'), false);
+  });
+
+  test('Storage.resolveHomeNextAction selects resume -> due_cards -> weak_topics -> demo', function () {
+    assert(typeof app.Storage.resolveHomeNextAction === 'function', 'resolveHomeNextAction must be exported');
+
+    var resumeAct = app.Storage.resolveHomeNextAction({
+      savedSession: { exam: { examTitle: 'Bio', questions: [{ id: 'q1' }] } },
+      stats: { dueFlashcardsCount: 4, persistentWeakTopics: [{ topicTag: 'Mitosis' }] },
+      studySets: [{ id: 's1', flashcards: [{ id: 'c1', dueAt: Date.now() - 1000 }] }]
+    });
+    assertEqual(resumeAct.kind, 'resume');
+
+    var now = Date.now();
+    var dueAct = app.Storage.resolveHomeNextAction({
+      savedSession: null,
+      stats: { dueFlashcardsCount: 2, persistentWeakTopics: [{ topicTag: 'Mitosis' }] },
+      studySets: [
+        { id: 's_empty', flashcards: [{ id: 'c1', dueAt: now + 999999 }] },
+        { id: 's_due', title: 'Cell Deck', flashcards: [{ id: 'c2', dueAt: now - 5000 }] }
+      ]
+    }, now);
+    assertEqual(dueAct.kind, 'due_cards');
+    assertEqual(dueAct.setId, 's_due');
+
+    var weakAct = app.Storage.resolveHomeNextAction({
+      savedSession: null,
+      stats: {
+        dueFlashcardsCount: 0,
+        persistentWeakTopics: [{ topicTag: 'Krebs Cycle', percentage: 45, latestHistoryId: 'h9' }],
+        latestWeakTopics: []
+      },
+      studySets: []
+    }, now);
+    assertEqual(weakAct.kind, 'weak_topics');
+    assertEqual(weakAct.topicTag, 'Krebs Cycle');
+
+    var demoAct = app.Storage.resolveHomeNextAction({
+      savedSession: null,
+      stats: { dueFlashcardsCount: 0, persistentWeakTopics: [], latestWeakTopics: [] },
+      studySets: []
+    }, now);
+    assertEqual(demoAct.kind, 'demo');
+  });
+
+  test('Storage filters study sets, history entries, results questions, and rotates flashcard queue', function () {
+    assert(typeof app.Storage.filterStudySets === 'function', 'filterStudySets must be exported');
+    assert(typeof app.Storage.getUniqueSubjects === 'function', 'getUniqueSubjects must be exported');
+    assert(typeof app.Storage.filterHistoryEntries === 'function', 'filterHistoryEntries must be exported');
+    assert(typeof app.Storage.filterResultsQuestions === 'function', 'filterResultsQuestions must be exported');
+    assert(typeof app.Storage.rotateFlashcardQueue === 'function', 'rotateFlashcardQueue must be exported');
+
+    var sets = [
+      { id: 's1', title: 'Photosynthesis Notes', subject: 'Biology', notes: 'Chloroplast ATP' },
+      { id: 's2', title: 'WW2 Causes', subject: 'History', notes: 'Treaty of Versailles' },
+      { id: 's3', title: 'Cell Division', subject: 'biology', notes: 'Mitosis phases' }
+    ];
+    var subjects = app.Storage.getUniqueSubjects(sets, [{ exam: { examTitle: 'Algebra' }, config: { subject: 'Math' } }]);
+    assertEqual(subjects.length, 3, 'Subjects should deduplicate case-insensitively across sets and history');
+
+    var bioSets = app.Storage.filterStudySets(sets, 'mitosis', 'Biology');
+    assertEqual(bioSets.length, 1);
+    assertEqual(bioSets[0].id, 's3');
+
+    var hist = [
+      { id: 'h1', exam: { examTitle: 'Biology Quiz', topics: ['Cells'] }, config: { subject: 'Biology' } },
+      { id: 'h2', exam: { examTitle: 'Linear Equations', topics: ['Algebra'] }, config: { subject: 'Math' } }
+    ];
+    assertEqual(app.Storage.filterHistoryEntries(hist, 'algebra').length, 1);
+    assertEqual(app.Storage.filterHistoryEntries(hist, '').length, 2);
+
+    var qs = [{ id: 'q1' }, { id: 'q2' }, { id: 'q3' }];
+    var grades = {
+      q1: { verdict: 'correct' },
+      q2: { verdict: 'partial' },
+      q3: { verdict: 'incorrect' }
+    };
+    var bookmarks = { q1: true, q3: true };
+    assertEqual(app.Storage.filterResultsQuestions(qs, grades, bookmarks, 'all').length, 3);
+    assertEqual(app.Storage.filterResultsQuestions(qs, grades, bookmarks, 'missed').length, 2);
+    assertEqual(app.Storage.filterResultsQuestions(qs, grades, bookmarks, 'bookmarked').length, 2);
+
+    var q = ['c1', 'c2', 'c3'];
+    var nextQ = app.Storage.rotateFlashcardQueue(q, 1);
+    assertEqual(nextQ.join(','), 'c2,c3,c1');
+    var prevQ = app.Storage.rotateFlashcardQueue(q, -1);
+    assertEqual(prevQ.join(','), 'c3,c1,c2');
+    assertEqual(q.join(','), 'c1,c2,c3', 'rotateFlashcardQueue must not mutate input array');
+  });
+
+  test('Storage.saveSession and getSession preserve question bookmarks', function () {
+    app.Storage.clearSession();
+    app.Storage.saveSession({
+      notes: 'Notes',
+      config: { studyMode: 'tutor' },
+      exam: { examTitle: 'Quiz', questions: [{ id: 'q1', type: 'multiple_choice', prompt: 'P', options: ['a', 'b', 'c', 'd'], correctIndex: 0 }] },
+      answers: {},
+      grades: {},
+      bookmarks: { q1: true },
+      currentIndex: 0,
+      view: 'study'
+    });
+    var loaded = app.Storage.getSession();
+    assert(loaded && loaded.bookmarks, 'Loaded session must contain bookmarks object');
+    assertEqual(loaded.bookmarks.q1, true);
+    app.Storage.clearSession();
+  });
+
+  // --- 14. Phase 2 UI: Focus Mode, Home Bento, Library & Progress ---
+  test('Phase 2: setFocusMode toggles data-focus-mode and closes mobile drawer', function () {
+    assert(typeof app.UI.setFocusMode === 'function', 'app.UI.setFocusMode must be exported');
+    var appShell = globalThis.document.getElementById('app-shell');
+    appShell.setAttribute('data-mobile-open', 'true');
+    app.UI.setFocusMode(true);
+    assertEqual(appShell.getAttribute('data-focus-mode'), 'true');
+    assertEqual(appShell.getAttribute('data-mobile-open'), 'false');
+    app.UI.setFocusMode(false);
+    assertEqual(appShell.getAttribute('data-focus-mode'), 'false');
+  });
+
+  test('Phase 2: renderHomeView builds 65/35 Bento grid, Pulse 2x2 card, and Quick Continue rows', function () {
+    app.I18n.setLanguage('en');
+    var viewRoot = globalThis.document.getElementById('view-root');
+    var now = Date.now();
+    var vm = {
+      aiConnected: false,
+      authBanner: null,
+      userName: 'Alex',
+      history: [],
+      studySets: [
+        {
+          id: 'set_1',
+          title: 'Cell Biology',
+          subject: 'Biology',
+          notes: 'Mitochondria make ATP',
+          flashcards: [{ id: 'c1', dueAt: now - 1000 }],
+          cramSheet: { title: 'Cell Cram' },
+          updatedAt: now
+        }
+      ],
+      stats: {
+        totalTests: 2,
+        averageScore: 88,
+        streakDays: 3,
+        weeklyCount: 2,
+        weeklyTarget: 5,
+        weeklyGoalPct: 40,
+        weeklyDays: [
+          { labelKey: 'home.dayMon', completed: true, isToday: false },
+          { labelKey: 'home.dayTue', completed: false, isToday: true },
+          { labelKey: 'home.dayWed', completed: false, isToday: false },
+          { labelKey: 'home.dayThu', completed: false, isToday: false },
+          { labelKey: 'home.dayFri', completed: false, isToday: false },
+          { labelKey: 'home.daySat', completed: false, isToday: false },
+          { labelKey: 'home.daySun', completed: false, isToday: false }
+        ],
+        dueFlashcardsCount: 1,
+        persistentWeakTopics: [],
+        latestWeakTopics: []
+      },
+      plannedExam: null,
+      savedSession: null
+    };
+
+    var launchedMode = null;
+    app.UI.renderHomeView(vm, {
+      onNavigate: function () {},
+      onOpenFlashcards: function () {},
+      onLaunchDemo: function () {},
+      onOpenConnectAI: function () {},
+      onOpenPlanExam: function () {},
+      onChangeWeeklyGoal: function () {},
+      onLaunchFromLibrary: function (id, mode) { launchedMode = id + ':' + mode; }
+    });
+
+    assert(viewRoot.querySelector('.home-bento-grid') !== null, 'Home must render .home-bento-grid');
+    assert(viewRoot.querySelector('.home-hero-card') !== null, 'Home must render .home-hero-card');
+    assert(viewRoot.querySelector('.pulse-card') !== null, 'Home must render .pulse-card');
+    assertEqual(viewRoot.querySelectorAll('.pulse-tile').length, 4, 'Pulse card must render 4 tiles');
+    assertEqual(viewRoot.querySelectorAll('.quick-card').length, 0, 'Legacy static .quick-card row must be removed');
+    var rows = viewRoot.querySelectorAll('.recent-set-row');
+    assertEqual(rows.length, 1, 'Home must render Quick Continue recent-set-row');
+    var chips = rows[0].querySelectorAll('.chip-action');
+    assertEqual(chips.length, 3, 'Recent set row must render Test, Cards, and Cram chips');
+    chips[0].dispatchEvent({ type: 'click' });
+    assertEqual(launchedMode, 'set_1:test');
+  });
+
+  test('Phase 2: renderLibraryView filters sets and edits source notes', function () {
+    assert(typeof app.UI.renderLibraryView === 'function', 'app.UI.renderLibraryView must be exported');
+    app.I18n.setLanguage('en');
+    var viewRoot = globalThis.document.getElementById('view-root');
+    var now = Date.now();
+    var vm = {
+      history: [],
+      studySets: [
+        { id: 's1', title: 'Photosynthesis', subject: 'Biology', notes: 'Chloroplasts make ATP', flashcards: [], updatedAt: now },
+        { id: 's2', title: 'Cold War', subject: 'History', notes: 'Berlin wall', flashcards: [], updatedAt: now - 1000 }
+      ]
+    };
+    var savedNotesPayload = null;
+    var libState = { libraryQuery: '', librarySubject: 'Biology', librarySelectedSetId: 's1' };
+    app.UI.renderLibraryView(vm, libState, {
+      onNavigate: function () {},
+      onLibraryFilterChange: function () {},
+      onSelectLibrarySet: function () {},
+      onSaveLibrarySetNotes: function (id, patch) { savedNotesPayload = { id: id, notes: patch.notes }; },
+      onLaunchFromLibrary: function () {},
+      onDeleteStudySet: function () {},
+      onSelectStudySet: function () {}
+    });
+
+    assertEqual(viewRoot.querySelectorAll('.library-card').length, 1, 'Subject filter should narrow library cards');
+    var detailPanel = viewRoot.querySelector('.library-detail-panel');
+    assert(detailPanel !== null, 'Library must render .library-detail-panel');
+    var notesArea = detailPanel.querySelector('textarea');
+    assert(notesArea !== null, 'Library detail panel must have editable notes textarea');
+    notesArea.value = 'Updated chloroplast notes';
+    var saveBtn = detailPanel.querySelector('.library-save-notes-btn');
+    assert(saveBtn !== null, 'Library detail panel must have Save notes button');
+    saveBtn.dispatchEvent({ type: 'click' });
+    assertEqual(savedNotesPayload.id, 's1');
+    assertEqual(savedNotesPayload.notes, 'Updated chloroplast notes');
+  });
+
+  test('Phase 2: renderProgressView merges Stats + History, uses CSS vars in SVG chart, and filters History', function () {
+    assert(typeof app.UI.renderProgressView === 'function', 'app.UI.renderProgressView must be exported');
+    app.I18n.setLanguage('en');
+    var viewRoot = globalThis.document.getElementById('view-root');
+    var now = Date.now();
+    var vm = {
+      history: [
+        { id: 'h1', completedAt: now - 5000, config: { subject: 'Biology' }, exam: { examTitle: 'Cell Quiz', topics: ['Cells'] }, summary: { percentage: 80, totalPoints: 4, maxPoints: 5, letterGrade: 'B', weakTopics: [] } },
+        { id: 'h2', completedAt: now, config: { subject: 'Math' }, exam: { examTitle: 'Algebra Quiz', topics: ['Equations'] }, summary: { percentage: 90, totalPoints: 9, maxPoints: 10, letterGrade: 'A', weakTopics: [] } }
+      ],
+      stats: {
+        totalTests: 2,
+        averageScore: 85,
+        streakDays: 2,
+        dueFlashcardsCount: 0,
+        scoreTrend: [
+          { title: 'Cell Quiz', percentage: 80 },
+          { title: 'Algebra Quiz', percentage: 90 }
+        ],
+        aggregatedTopicMastery: [],
+        topSubject: 'Math'
+      }
+    };
+
+    app.UI.renderProgressView(vm, { progressTab: 'analytics', historyQuery: '' }, {
+      onChangeProgressTab: function () {},
+      onHistorySearch: function () {},
+      onClearHistory: function () {},
+      onOpenHistoryEntry: function () {},
+      onDeleteHistoryEntry: function () {},
+      onReDrillFromHistory: function () {},
+      onDrillPersistentWeakTopic: function () {},
+      onNavigate: function () {}
+    });
+
+    var tabs = viewRoot.querySelectorAll('.progress-tab-btn');
+    assertEqual(tabs.length, 2, 'Progress view must render Analytics and Past Sessions tabs');
+    assertEqual(tabs[0].getAttribute('aria-selected'), 'true');
+    var svg = viewRoot.querySelector('.trend-svg');
+    assert(svg !== null, 'Analytics tab must render SVG trend chart');
+    var paths = svg.querySelectorAll('path');
+    var usesHardcodedHex = paths.some(function (p) { return p.getAttribute('stroke') === '#2E5144'; });
+    assertEqual(usesHardcodedHex, false, 'SVG trend line must use var(--accent-fill), never hardcoded #2E5144');
+    var usesVar = paths.some(function (p) { return p.getAttribute('stroke') === 'var(--accent-fill)'; });
+    assertEqual(usesVar, true, 'SVG trend line must use var(--accent-fill)');
+
+    app.UI.renderProgressView(vm, { progressTab: 'history', historyQuery: 'algebra' }, {
+      onChangeProgressTab: function () {},
+      onHistorySearch: function () {},
+      onClearHistory: function () {},
+      onOpenHistoryEntry: function () {},
+      onDeleteHistoryEntry: function () {},
+      onReDrillFromHistory: function () {},
+      onDrillPersistentWeakTopic: function () {},
+      onNavigate: function () {}
+    });
+    assertEqual(viewRoot.querySelectorAll('.history-item-card').length, 1, 'History search should filter sessions cleanly');
+  });
+
+  // --- 15. Phase 3 UI: Create Studio & Guided 2-Tier AI Setup Modal ---
+  test('Phase 3: renderCreateView implements progressive disclosure Studio with dynamic format CTA', function () {
+    app.I18n.setLanguage('en');
+    var viewRoot = globalThis.document.getElementById('view-root');
+    var baseCreate = {
+      aiConnected: true,
+      notes: 'Mitochondria produce ATP.',
+      attachedImages: [],
+      activeSetId: null,
+      studySets: [],
+      studioOutputFormat: 'test',
+      config: {
+        questionCount: 10,
+        questionMix: 'mixed',
+        studyMode: 'tutor',
+        difficultyLevel: 'balanced',
+        subject: 'Biology',
+        schoolLevel: '',
+        gradeLevel: '',
+        timerMinutes: null
+      },
+      savedSession: null,
+      authBanner: null,
+      busyMessage: '',
+      errorBanner: null
+    };
+    var createHandlers = {
+      onNavigate: function () {},
+      onChangeStudioFormat: function () {},
+      onConfigChange: function () {},
+      onNotesInput: function () {},
+      onIngestFiles: function () {},
+      onLoadSample: function () {},
+      onClearNotes: function () {},
+      onSaveStudySet: function () {},
+      onCreateTest: function () {},
+      onGenerateFlashcards: function () {},
+      onGenerateCramSheet: function () {}
+    };
+
+    app.UI.renderCreateView(baseCreate, createHandlers);
+    assert(viewRoot.querySelector('.create-studio-grid') !== null, 'Create Studio must use .create-studio-grid');
+    assertEqual(viewRoot.querySelectorAll('.studio-seg-btn').length, 3, 'Studio must show 3 output format segments');
+    var moreDetails = viewRoot.querySelector('.studio-more-options');
+    assert(moreDetails !== null, 'Studio must include collapsed More options disclosure');
+    assertEqual(moreDetails.open, false, 'More options must be collapsed by default');
+    assert(viewRoot.querySelector('input[name="questionCount"]') !== null, 'Test format must show questionCount controls');
+    var visiblePrimaryCtas = viewRoot.querySelectorAll('.create-panel-card .btn-primary').filter(function (btn) {
+      var cur = btn;
+      while (cur) {
+        if (cur.hidden) return false;
+        cur = cur.parentNode;
+      }
+      return true;
+    });
+    assertEqual(visiblePrimaryCtas.length, 1, 'Studio must expose single visible primary CTA');
+
+    baseCreate.studioOutputFormat = 'cards';
+    app.UI.renderCreateView(baseCreate, createHandlers);
+    assertEqual(viewRoot.querySelector('input[name="questionCount"]'), null, 'Cards format must hide test-only questionCount');
+    assertEqual(viewRoot.querySelector('.create-studio-grid .create-panel-card .btn-primary').textContent || '', 'Save', 'Save confirm stays inside left card');
+    var cardsPrimaryCtas = viewRoot.querySelectorAll('.create-panel-card .btn-primary').filter(function (btn) {
+      var cur = btn;
+      while (cur) {
+        if (cur.hidden) return false;
+        cur = cur.parentNode;
+      }
+      return true;
+    });
+    assertEqual(cardsPrimaryCtas.length, 1);
+    assertEqual(cardsPrimaryCtas[0].textContent, 'Generate Flashcards');
+
+    baseCreate.studioOutputFormat = 'cram';
+    app.UI.renderCreateView(baseCreate, createHandlers);
+    var cramPrimaryCtas = viewRoot.querySelectorAll('.create-panel-card .btn-primary').filter(function (btn) {
+      var cur = btn;
+      while (cur) {
+        if (cur.hidden) return false;
+        cur = cur.parentNode;
+      }
+      return true;
+    });
+    assertEqual(cramPrimaryCtas.length, 1);
+    assertEqual(cramPrimaryCtas[0].textContent, 'Build Cram Sheet');
+  });
+
+  test('Phase 3: AI Connect modal spotlights OpenRouter Tier 1 and hides Tier 2 behind toggle', function () {
+    app.I18n.setLanguage('en');
+    var listEl = globalThis.document.getElementById('ai-provider-list');
+    app.UI.openAIConnectModal({
+      aiState: {
+        activeProvider: 'openrouter',
+        providers: {
+          openrouter: { apiKey: '', model: '', baseUrl: '' },
+          gemini: { apiKey: '', model: '', baseUrl: '' }
+        }
+      }
+    });
+
+    assert(listEl.querySelector('.ai-spotlight-card[data-provider="openrouter"]') !== null, 'OpenRouter must render in Tier 1 spotlight card');
+    var tier2Toggle = listEl.querySelector('.ai-tier2-toggle');
+    var tier2Panel = listEl.querySelector('.ai-tier2-panel');
+    assert(tier2Toggle !== null, 'Tier 2 toggle button must be rendered');
+    assert(tier2Panel !== null, 'Tier 2 panel must be rendered');
+    assertEqual(tier2Panel.hidden, true, 'Tier 2 panel must be collapsed by default');
+    assertEqual(tier2Toggle.getAttribute('aria-expanded'), 'false');
+
+    tier2Toggle.dispatchEvent({ type: 'click' });
+    var tier2PanelAfter = listEl.querySelector('.ai-tier2-panel');
+    assertEqual(tier2PanelAfter.hidden, false, 'Clicking Tier 2 toggle must expand other AI services');
+    assert(tier2PanelAfter.querySelector('.ai-provider-card[data-provider="gemini"]') !== null, 'Tier 2 panel must include Gemini');
+    assert(tier2PanelAfter.querySelector('.ai-provider-card[data-provider="compatible"]') !== null, 'Tier 2 panel must include Custom/Local AI');
+    app.UI.closeAIConnectModal({ restoreFocus: false });
+
+    // If a Tier 2 provider is already active, Tier 2 panel opens automatically
+    app.UI.openAIConnectModal({
+      aiState: {
+        activeProvider: 'gemini',
+        providers: {
+          openrouter: { apiKey: '', model: '', baseUrl: '' },
+          gemini: { apiKey: 'AIza-demo', model: 'gemini-2.5-flash', baseUrl: '' }
+        }
+      }
+    });
+    assertEqual(listEl.querySelector('.ai-tier2-panel').hidden, false, 'Tier 2 must auto-expand when a Tier 2 service is active');
+    app.UI.closeAIConnectModal({ restoreFocus: false });
+  });
+
+  // --- 16. Phase 4 UI: Focus Workspaces (Study Split-Pane, Flashcards Zero-Jump, Cram, Results) ---
+  test('Phase 4: Study view renders Focus Bar, clickable popover, bookmark, and 50/50 notes split-pane', function () {
+    app.I18n.setLanguage('en');
+    var viewRoot = globalThis.document.getElementById('view-root');
+    var studyState = {
+      view: 'study',
+      notes: 'Photosynthesis produces glucose.',
+      notesDrawerOpen: false,
+      studyPopoverOpen: false,
+      bookmarks: { q1: true },
+      currentIndex: 0,
+      config: { studyMode: 'tutor', title: 'Bio' },
+      exam: {
+        examTitle: 'Bio Quiz',
+        detectedLanguage: 'en',
+        questions: [
+          { id: 'q1', type: 'multiple_choice', topicTag: 'Cells', prompt: 'P1', options: ['a', 'b', 'c', 'd'], correctIndex: 1 },
+          { id: 'q2', type: 'short_answer', topicTag: 'Cells', prompt: 'P2' }
+        ]
+      },
+      answers: {},
+      grades: {},
+      busyMessage: '',
+      errorBanner: null
+    };
+    var studyHandlers = {
+      onExitFocusMode: function () {},
+      onToggleStudyPopover: function () {},
+      onToggleBookmark: function () {},
+      onToggleNotesDrawer: function () {},
+      onSkipQuestion: function () {},
+      onFinishTest: function () {},
+      onBackToNotes: function () {},
+      onSelectQuestion: function () {},
+      onSelectMCOption: function () {},
+      onCheckAnswer: function () {}
+    };
+
+    app.UI.renderStudyView(studyState, studyHandlers);
+    assert(viewRoot.querySelector('.focus-bar') !== null, 'Study view must render 48px .focus-bar');
+    assert(viewRoot.querySelector('.focus-exit-btn') !== null, 'Study Focus Bar must render Exit button');
+    assert(viewRoot.querySelector('.focus-progress-btn') !== null, 'Study Focus Bar must render clickable progress pill');
+    var splitClosed = viewRoot.querySelector('.study-split-layout');
+    assert(splitClosed !== null, 'Study view must render .study-split-layout');
+    assertEqual(splitClosed.getAttribute('data-notes-open'), 'false');
+    var popClosed = viewRoot.querySelector('.study-q-popover');
+    assert(popClosed !== null && popClosed.hidden === true, 'Question popover must be hidden when studyPopoverOpen is false');
+    var bmBtn = viewRoot.querySelector('.q-bookmark-btn');
+    assert(bmBtn !== null && bmBtn.getAttribute('aria-pressed') === 'true', 'Bookmark button must reflect bookmarked state');
+
+    studyState.notesDrawerOpen = true;
+    studyState.studyPopoverOpen = true;
+    app.UI.renderStudyView(studyState, studyHandlers);
+    assertEqual(viewRoot.querySelector('.study-split-layout').getAttribute('data-notes-open'), 'true');
+    assertEqual(viewRoot.querySelector('.study-q-popover').hidden, false, 'Question popover must open when studyPopoverOpen is true');
+  });
+
+  test('Phase 4: Flashcards renders Focus Bar and zero-jump reserved footer slot', function () {
+    app.I18n.setLanguage('en');
+    var viewRoot = globalThis.document.getElementById('view-root');
+    var fcState = {
+      setId: 's1',
+      title: 'Bio Deck',
+      detectedLanguage: 'en',
+      allCards: [{ id: 'c1', topicTag: 'Cells', front: 'ATP?', back: 'Energy' }, { id: 'c2', topicTag: 'Cells', front: 'DNA?', back: 'Genetic' }],
+      queue: [{ id: 'c1', topicTag: 'Cells', front: 'ATP?', back: 'Energy' }, { id: 'c2', topicTag: 'Cells', front: 'DNA?', back: 'Genetic' }],
+      flipped: false,
+      isSpeaking: false
+    };
+    var fcHandlers = {
+      onExitFocusMode: function () {},
+      onFlipFlashcard: function () {},
+      onPrevFlashcard: function () {},
+      onNextFlashcard: function () {},
+      onRateFlashcard: function () {},
+      onNavigate: function () {}
+    };
+
+    app.UI.renderFlashcardsView(fcState, fcHandlers);
+    assert(viewRoot.querySelector('.focus-bar') !== null, 'Flashcards must render .focus-bar');
+    assert(viewRoot.querySelector('.fc-stage') !== null, 'Flashcards must render fixed-height .fc-stage');
+    var slot = viewRoot.querySelector('.fc-footer-slot');
+    assert(slot !== null, 'Flashcards must render reserved .fc-footer-slot');
+    var layers = slot.querySelectorAll('.fc-footer-layer');
+    assertEqual(layers.length, 2, 'Reserved footer slot must hold both reveal and rating layers');
+    assertEqual(layers[0].hidden, false, 'Reveal layer visible before flip');
+    assertEqual(layers[1].hidden, true, 'Rating layer hidden before flip');
+
+    fcState.flipped = true;
+    app.UI.renderFlashcardsView(fcState, fcHandlers);
+    var layersAfter = viewRoot.querySelectorAll('.fc-footer-slot .fc-footer-layer');
+    assertEqual(layersAfter[0].hidden, true, 'Reveal layer hidden after flip');
+    assertEqual(layersAfter[1].hidden, false, 'Rating layer visible after flip');
+  });
+
+  test('Phase 4: Cram sheet renders Focus Bar and Results renders weak-topic banner + Missed/Bookmarked filters', function () {
+    app.I18n.setLanguage('en');
+    var viewRoot = globalThis.document.getElementById('view-root');
+    app.UI.renderCramView({
+      setId: 's1',
+      cramSheet: {
+        title: 'Biology Cram',
+        overview: 'Cells use ATP.',
+        keyTerms: [{ term: 'ATP', definition: 'Energy currency' }],
+        formulasAndRules: [],
+        commonPitfalls: []
+      },
+      isSpeaking: false
+    }, {
+      onExitFocusMode: function () {},
+      onNavigate: function () {}
+    });
+    assert(viewRoot.querySelector('.focus-bar') !== null, 'Cram view must render .focus-bar');
+    assert(viewRoot.querySelector('.cram-section--wide') !== null, 'Cram overview must span wide section');
+
+    var resState = {
+      notes: 'Mitochondria produce ATP.',
+      bookmarks: { q2: true },
+      resultsFilter: 'all',
+      exam: {
+        examTitle: 'Bio Quiz',
+        questions: [
+          { id: 'q1', type: 'multiple_choice', topicTag: 'Cells', prompt: 'Q1', options: ['a', 'b', 'c', 'd'], correctIndex: 0 },
+          { id: 'q2', type: 'multiple_choice', topicTag: 'Genetics', prompt: 'Q2', options: ['a', 'b', 'c', 'd'], correctIndex: 1 }
+        ]
+      },
+      grades: {
+        q1: { verdict: 'correct', score: 1, maxScore: 1, selectedIndex: 0, feedback: 'Ok' },
+        q2: { verdict: 'incorrect', score: 0, maxScore: 1, selectedIndex: 0, feedback: 'No' }
+      },
+      errorBanner: null
+    };
+    var summary = app.Grader.summarizeResults(resState.exam, resState.grades);
+    app.UI.renderResultsView(resState, summary, {
+      onNavigate: function () {},
+      onStartReDrill: function () {},
+      onChangeResultsFilter: function (f) { resState.resultsFilter = f; }
+    });
+    assert(viewRoot.querySelector('.results-redrill-banner') !== null, 'Results must display prominent weak-topic re-drill banner');
+    assertEqual(viewRoot.querySelectorAll('.review-card').length, 2, 'All filter shows both cards');
+
+    resState.resultsFilter = 'missed';
+    app.UI.renderResultsView(resState, summary, {
+      onNavigate: function () {},
+      onStartReDrill: function () {}
+    });
+    assertEqual(viewRoot.querySelectorAll('.review-card').length, 1, 'Missed filter shows only missed card');
+
+    resState.resultsFilter = 'bookmarked';
+    app.UI.renderResultsView(resState, summary, {
+      onNavigate: function () {},
+      onStartReDrill: function () {}
+    });
+    assertEqual(viewRoot.querySelectorAll('.review-card').length, 1, 'Bookmarked filter shows bookmarked card');
   });
 
   print('Tests run: ' + (passed + failed) + ' | Passed: ' + passed + ' | Failed: ' + failed);

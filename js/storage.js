@@ -330,6 +330,7 @@
         exam: parsed.exam,
         answers: parsed.answers && typeof parsed.answers === 'object' ? parsed.answers : {},
         grades: parsed.grades && typeof parsed.grades === 'object' ? parsed.grades : {},
+        bookmarks: parsed.bookmarks && typeof parsed.bookmarks === 'object' && !Array.isArray(parsed.bookmarks) ? parsed.bookmarks : {},
         currentIndex: idx,
         view: parsed.view === 'results' ? 'results' : 'study',
         pastPrompts: Array.isArray(parsed.pastPrompts) ? parsed.pastPrompts : [],
@@ -353,6 +354,7 @@
       exam: session.exam,
       answers: session.answers || {},
       grades: session.grades || {},
+      bookmarks: session.bookmarks && typeof session.bookmarks === 'object' && !Array.isArray(session.bookmarks) ? session.bookmarks : {},
       currentIndex: session.currentIndex || 0,
       view: session.view === 'results' ? 'results' : 'study',
       pastPrompts: Array.isArray(session.pastPrompts) ? session.pastPrompts.slice(-40) : [],
@@ -390,6 +392,7 @@
       exam: entry.exam,
       answers: entry.answers || {},
       grades: entry.grades || {},
+      bookmarks: entry.bookmarks && typeof entry.bookmarks === 'object' && !Array.isArray(entry.bookmarks) ? entry.bookmarks : {},
       summary: entry.summary,
       pastPrompts: Array.isArray(entry.pastPrompts) ? entry.pastPrompts.slice(-40) : [],
       isReDrill: Boolean(entry.isReDrill)
@@ -986,10 +989,174 @@
     }
   }
 
+  var VALID_ROUTES = ['home', 'library', 'create', 'progress', 'study', 'flashcards', 'cram', 'results'];
+
+  function normalizeRoute(route) {
+    var r = typeof route === 'string' ? route.trim().toLowerCase() : '';
+    if (r === 'history' || r === 'stats') return 'progress';
+    return VALID_ROUTES.indexOf(r) !== -1 ? r : 'home';
+  }
+
+  function resolveRouteFromHash(hash) {
+    var cleaned = typeof hash === 'string' ? hash.replace(/^#/, '').trim().toLowerCase() : '';
+    if (cleaned === 'history') return { view: 'progress', progressTab: 'history' };
+    if (cleaned === 'stats') return { view: 'progress', progressTab: 'analytics' };
+    return { view: normalizeRoute(cleaned), progressTab: null };
+  }
+
+  function isFocusView(view) {
+    return view === 'study' || view === 'flashcards' || view === 'cram';
+  }
+
+  function resolveHomeNextAction(vm, nowMs) {
+    var data = vm && typeof vm === 'object' ? vm : {};
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var saved = data.savedSession;
+    if (saved && saved.exam && Array.isArray(saved.exam.questions) && saved.exam.questions.length > 0 && saved.view !== 'results') {
+      return {
+        kind: 'resume',
+        title: saved.exam.examTitle || '',
+        session: saved
+      };
+    }
+
+    var sets = Array.isArray(data.studySets) ? data.studySets : [];
+    var dueSet = null;
+    var totalDueInSets = 0;
+    sets.forEach(function (s) {
+      if (!s || !Array.isArray(s.flashcards) || s.flashcards.length === 0) return;
+      var dueInSet = 0;
+      s.flashcards.forEach(function (c) {
+        if (c && (typeof c.dueAt !== 'number' || c.dueAt <= now)) dueInSet++;
+      });
+      if (dueInSet > 0) {
+        totalDueInSets += dueInSet;
+        if (!dueSet) dueSet = { id: s.id, title: s.title, count: dueInSet };
+      }
+    });
+    var statsDue = data.stats && typeof data.stats.dueFlashcardsCount === 'number' ? data.stats.dueFlashcardsCount : 0;
+    if (dueSet || statsDue > 0) {
+      return {
+        kind: 'due_cards',
+        setId: dueSet ? dueSet.id : null,
+        title: dueSet ? dueSet.title : '',
+        count: totalDueInSets > 0 ? totalDueInSets : statsDue
+      };
+    }
+
+    var stats = data.stats || {};
+    if (Array.isArray(stats.persistentWeakTopics) && stats.persistentWeakTopics.length > 0) {
+      var firstWeak = stats.persistentWeakTopics[0];
+      return {
+        kind: 'weak_topics',
+        topicTag: firstWeak.topicTag || '',
+        percentage: typeof firstWeak.percentage === 'number' ? firstWeak.percentage : null,
+        historyId: firstWeak.latestHistoryId || null
+      };
+    }
+    if (Array.isArray(stats.latestWeakTopics) && stats.latestWeakTopics.length > 0) {
+      return {
+        kind: 'weak_topics',
+        topicTag: stats.latestWeakTopics[0],
+        percentage: null,
+        historyId: null
+      };
+    }
+
+    return { kind: 'demo' };
+  }
+
+  function getUniqueSubjects(studySets, history) {
+    var seen = Object.create(null);
+    var out = [];
+    function addSubject(raw) {
+      var trimmed = typeof raw === 'string' ? raw.trim() : '';
+      if (!trimmed) return;
+      var key = trimmed.toLowerCase();
+      if (!seen[key]) {
+        seen[key] = true;
+        out.push(trimmed);
+      }
+    }
+    if (Array.isArray(studySets)) {
+      studySets.forEach(function (s) { if (s) addSubject(s.subject); });
+    }
+    if (Array.isArray(history)) {
+      history.forEach(function (h) { if (h && h.config) addSubject(h.config.subject); });
+    }
+    return out;
+  }
+
+  function filterStudySets(studySets, query, subjectFilter) {
+    var list = Array.isArray(studySets) ? studySets : [];
+    var q = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    var subj = typeof subjectFilter === 'string' ? subjectFilter.trim().toLowerCase() : '';
+    return list.filter(function (s) {
+      if (!s) return false;
+      if (subj && subj !== 'all') {
+        var setSubj = typeof s.subject === 'string' ? s.subject.trim().toLowerCase() : '';
+        if (setSubj !== subj) return false;
+      }
+      if (!q) return true;
+      var hay = [s.title || '', s.subject || '', s.notes || ''].join('\n').toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+  }
+
+  function filterHistoryEntries(history, query) {
+    var list = Array.isArray(history) ? history : [];
+    var q = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    if (!q) return list.slice();
+    return list.filter(function (item) {
+      if (!item) return false;
+      var title = item.exam && item.exam.examTitle ? item.exam.examTitle : '';
+      var subject = item.config && item.config.subject ? item.config.subject : '';
+      var topics = item.exam && Array.isArray(item.exam.topics) ? item.exam.topics.join(' ') : '';
+      var hay = [title, subject, topics].join('\n').toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+  }
+
+  function filterResultsQuestions(questions, grades, bookmarks, filter) {
+    var qs = Array.isArray(questions) ? questions : [];
+    var f = filter || 'all';
+    if (f === 'missed') {
+      return qs.filter(function (q) {
+        var g = q && grades ? grades[q.id] : null;
+        return !g || g.verdict !== 'correct';
+      });
+    }
+    if (f === 'bookmarked') {
+      return qs.filter(function (q) {
+        return Boolean(q && bookmarks && bookmarks[q.id]);
+      });
+    }
+    return qs.slice();
+  }
+
+  function rotateFlashcardQueue(queue, step) {
+    var arr = Array.isArray(queue) ? queue.slice() : [];
+    var n = arr.length;
+    if (n <= 1) return arr;
+    var s = Math.round(Number(step) || 0);
+    var shift = ((s % n) + n) % n;
+    if (shift === 0) return arr;
+    return arr.slice(shift).concat(arr.slice(0, shift));
+  }
+
   app.Storage = {
     PROVIDER_ORDER: PROVIDER_ORDER,
     PROVIDER_DEFAULTS: PROVIDER_DEFAULTS,
     DEFAULT_WEEKLY_GOAL: DEFAULT_WEEKLY_GOAL,
+    normalizeRoute: normalizeRoute,
+    resolveRouteFromHash: resolveRouteFromHash,
+    isFocusView: isFocusView,
+    resolveHomeNextAction: resolveHomeNextAction,
+    getUniqueSubjects: getUniqueSubjects,
+    filterStudySets: filterStudySets,
+    filterHistoryEntries: filterHistoryEntries,
+    filterResultsQuestions: filterResultsQuestions,
+    rotateFlashcardQueue: rotateFlashcardQueue,
     isValidAIUrl: isValidAIUrl,
     isProviderConfigured: isProviderConfigured,
     isAIConnected: isAIConnected,

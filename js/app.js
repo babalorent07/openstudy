@@ -51,6 +51,16 @@
     authBanner: null,
     errorBanner: null,
     pendingAction: null,
+    libraryQuery: '',
+    librarySubject: 'all',
+    librarySelectedSetId: null,
+    progressTab: 'analytics',
+    historyQuery: '',
+    studioOutputFormat: 'test',
+    bookmarks: {},
+    resultsFilter: 'all',
+    studyPopoverOpen: false,
+    focusReturnView: 'home',
     flashcards: {
       setId: null,
       title: '',
@@ -150,6 +160,7 @@
       exam: state.exam,
       answers: state.answers,
       grades: state.grades,
+      bookmarks: state.bookmarks,
       currentIndex: state.currentIndex,
       view: state.view,
       pastPrompts: state.pastPrompts,
@@ -221,6 +232,7 @@
 
   function render() {
     var vm = buildDashboardViewModel();
+    app.UI.setFocusMode(app.Storage.isFocusView(state.view));
 
     if (state.view === 'study' && state.exam) {
       app.UI.renderStudyView(state, viewHandlers);
@@ -230,6 +242,8 @@
       if (state.view === 'results' && state.exam) {
         var summary = app.Grader.summarizeResults(state.exam, state.grades);
         app.UI.renderResultsView(state, summary, viewHandlers);
+      } else if (state.view === 'library') {
+        app.UI.renderLibraryView(vm, state, viewHandlers);
       } else if (state.view === 'create') {
         app.UI.renderCreateView({
           aiConnected: vm.aiConnected,
@@ -238,6 +252,7 @@
           activeSetId: state.activeSetId,
           studySets: vm.studySets,
           config: state.config,
+          studioOutputFormat: state.studioOutputFormat,
           savedSession: vm.savedSession,
           authBanner: state.authBanner,
           busyMessage: state.busyMessage,
@@ -247,10 +262,10 @@
         app.UI.renderFlashcardsView(state.flashcards, viewHandlers);
       } else if (state.view === 'cram') {
         app.UI.renderCramView(state.cram, viewHandlers);
-      } else if (state.view === 'history') {
-        app.UI.renderHistoryView(vm, viewHandlers);
-      } else if (state.view === 'stats') {
-        app.UI.renderStatsView(vm, viewHandlers);
+      } else if (state.view === 'progress' || state.view === 'history' || state.view === 'stats') {
+        if (state.view === 'history') state.progressTab = 'history';
+        else if (state.view === 'stats') state.progressTab = 'analytics';
+        app.UI.renderProgressView(vm, state, viewHandlers);
       } else {
         app.UI.renderHomeView(vm, viewHandlers);
       }
@@ -366,6 +381,9 @@
       state.answers = {};
       state.grades = {};
       state.gradingErrors = {};
+      state.bookmarks = {};
+      state.resultsFilter = 'all';
+      state.studyPopoverOpen = false;
       state.currentIndex = 0;
       state.pastPrompts = pastPrompts.concat(newPrompts).slice(-40);
       state.isReDrill = weakTopics.length > 0;
@@ -377,6 +395,9 @@
       state.viewingHistoryId = null;
       state.justGradedQuestionId = null;
       state.timerEndsAt = mergedConfig.timerMinutes ? Date.now() + mergedConfig.timerMinutes * 60000 : null;
+      if (!app.Storage.isFocusView(state.view)) {
+        state.focusReturnView = app.Storage.normalizeRoute(state.view);
+      }
       state.view = 'study';
       state.busyMessage = '';
       state.errorBanner = null;
@@ -469,6 +490,9 @@
 
       var cards = savedSet ? savedSet.flashcards : generated.cards;
       state.activeSetId = savedSet ? savedSet.id : state.activeSetId;
+      if (!app.Storage.isFocusView(state.view)) {
+        state.focusReturnView = app.Storage.normalizeRoute(state.view);
+      }
       state.flashcards = {
         setId: savedSet ? savedSet.id : null,
         title: savedSet ? savedSet.title : setTitle,
@@ -563,6 +587,9 @@
       });
 
       state.activeSetId = savedSet ? savedSet.id : state.activeSetId;
+      if (!app.Storage.isFocusView(state.view)) {
+        state.focusReturnView = app.Storage.normalizeRoute(state.view);
+      }
       state.cram = {
         setId: savedSet ? savedSet.id : null,
         cramSheet: sheet,
@@ -813,6 +840,7 @@
         exam: state.exam,
         answers: state.answers,
         grades: state.grades,
+        bookmarks: state.bookmarks,
         summary: summary,
         pastPrompts: state.pastPrompts,
         isReDrill: state.isReDrill
@@ -858,6 +886,10 @@
     });
     app.Storage.saveMeta({ notesDraft: pack.notes });
 
+    if (!app.Storage.isFocusView(state.view)) {
+      state.focusReturnView = app.Storage.normalizeRoute(state.view);
+    }
+
     if (openMode === 'flashcards') {
       var cards = savedSet ? savedSet.flashcards : pack.flashcards;
       state.flashcards = {
@@ -889,6 +921,9 @@
     state.answers = {};
     state.grades = {};
     state.gradingErrors = {};
+    state.bookmarks = {};
+    state.resultsFilter = 'all';
+    state.studyPopoverOpen = false;
     state.currentIndex = 0;
     state.pastPrompts = pack.exam.questions.map(function (q) { return q.prompt; });
     state.isReDrill = false;
@@ -912,6 +947,9 @@
   function openFlashcardsForSet(setId) {
     flushAllDrafts();
     stopSpeakingNow();
+    if (!app.Storage.isFocusView(state.view)) {
+      state.focusReturnView = app.Storage.normalizeRoute(state.view);
+    }
 
     var sets = app.Storage.getStudySets();
     var target = setId
@@ -953,6 +991,9 @@
   function openCramSheetForSet(setId) {
     flushAllDrafts();
     stopSpeakingNow();
+    if (!app.Storage.isFocusView(state.view)) {
+      state.focusReturnView = app.Storage.normalizeRoute(state.view);
+    }
 
     var sets = app.Storage.getStudySets();
     var target = setId
@@ -980,22 +1021,194 @@
       state.errorBanner = null;
       state.justGradedQuestionId = null;
       state.notesDrawerOpen = false;
+      state.studyPopoverOpen = false;
       if (target !== 'results') state.viewingHistoryId = null;
-      state.view = target;
+      if (target === 'history') state.progressTab = 'history';
+      else if (target === 'stats') state.progressTab = 'analytics';
+      var normalized = app.Storage.normalizeRoute(target);
+      if (!app.Storage.isFocusView(state.view) && app.Storage.isFocusView(normalized)) {
+        state.focusReturnView = app.Storage.normalizeRoute(state.view);
+      }
+      state.view = normalized;
       render();
       var viewAnnouncementKeys = {
         home: 'msg.viewHome',
+        library: 'msg.viewLibrary',
         create: 'msg.viewCreate',
+        progress: 'msg.viewProgress',
         study: 'msg.viewStudy',
         results: 'msg.viewResults',
-        history: 'msg.viewHistory',
-        stats: 'msg.viewStats',
         flashcards: 'msg.viewFlashcards',
         cram: 'msg.viewCram'
       };
-      if (viewAnnouncementKeys[target]) {
-        app.UI.announce(app.I18n.t(viewAnnouncementKeys[target]));
+      if (viewAnnouncementKeys[normalized]) {
+        app.UI.announce(app.I18n.t(viewAnnouncementKeys[normalized]));
       }
+    },
+
+    onLibraryFilterChange: function (patch) {
+      if (!patch) return;
+      if (patch.hasOwnProperty('query')) state.libraryQuery = String(patch.query || '');
+      if (patch.hasOwnProperty('subject')) state.librarySubject = String(patch.subject || 'all');
+      if (patch.rerenderFull !== false) {
+        render();
+      } else {
+        app.UI.updateLibraryResultsInPlace(buildDashboardViewModel(), state, viewHandlers);
+      }
+    },
+
+    onSelectLibrarySet: function (setId) {
+      state.librarySelectedSetId = setId || null;
+      render();
+    },
+
+    onSaveLibrarySetNotes: function (setId, patch) {
+      var existing = app.Storage.getStudySetById(setId);
+      if (!existing) return;
+      var nextNotes = patch && patch.hasOwnProperty('notes') ? String(patch.notes || '') : existing.notes;
+      var nextSubject = patch && patch.hasOwnProperty('subject') ? String(patch.subject || '') : existing.subject;
+      var nextTitle = patch && patch.hasOwnProperty('title') ? String(patch.title || '') : existing.title;
+      var saved = app.Storage.saveStudySet({
+        id: existing.id,
+        title: nextTitle || existing.title,
+        subject: nextSubject,
+        schoolLevel: existing.schoolLevel,
+        gradeLevel: existing.gradeLevel,
+        language: app.Ingest.detectStudyLanguage(nextNotes) || existing.language,
+        notes: nextNotes,
+        flashcards: existing.flashcards,
+        cramSheet: existing.cramSheet
+      });
+      if (saved) {
+        state.librarySelectedSetId = saved.id;
+        if (state.activeSetId === saved.id) {
+          state.notes = saved.notes;
+          state.config.subject = saved.subject || '';
+          app.Storage.saveMeta({ notesDraft: state.notes });
+        }
+        app.UI.announce(t('library.notesSaved'), false);
+      }
+      render();
+    },
+
+    onLaunchFromLibrary: function (setId, mode) {
+      flushAllDrafts();
+      var found = app.Storage.getStudySetById(setId);
+      if (!found) return;
+      if (!app.Storage.isFocusView(state.view)) {
+        state.focusReturnView = app.Storage.normalizeRoute(state.view);
+      }
+      state.activeSetId = found.id;
+      state.notes = found.notes || '';
+      state.attachedImages = [];
+      state.config.subject = found.subject || '';
+      state.config.schoolLevel = found.schoolLevel || '';
+      state.config.gradeLevel = found.gradeLevel || '';
+      state.errorBanner = null;
+      app.Storage.saveMeta({ notesDraft: state.notes });
+
+      if (mode === 'cards' || mode === 'flashcards') {
+        if (Array.isArray(found.flashcards) && found.flashcards.length > 0) {
+          openFlashcardsForSet(found.id);
+        } else {
+          runGenerateFlashcards();
+        }
+        return;
+      }
+      if (mode === 'cram') {
+        if (found.cramSheet) {
+          openCramSheetForSet(found.id);
+        } else {
+          runGenerateCramSheet();
+        }
+        return;
+      }
+      var cfg = app.Storage.getAIConfig();
+      if (!app.Storage.isAIConnected(cfg) && (found.id === 'demo_bio_en' || found.id === 'demo_bio_sv')) {
+        launchInteractiveDemo('exam', found.language || app.I18n.getLanguage());
+        return;
+      }
+      runGenerateExam({
+        notes: state.notes,
+        images: [],
+        questionCount: state.config.questionCount,
+        questionMix: state.config.questionMix,
+        studyMode: state.config.studyMode,
+        difficultyLevel: state.config.difficultyLevel,
+        subject: state.config.subject,
+        schoolLevel: state.config.schoolLevel,
+        gradeLevel: state.config.gradeLevel,
+        timerMinutes: state.config.timerMinutes
+      });
+    },
+
+    onChangeProgressTab: function (tab) {
+      state.progressTab = tab === 'history' ? 'history' : 'analytics';
+      render();
+    },
+
+    onHistorySearch: function (query) {
+      state.historyQuery = String(query || '');
+      app.UI.updateHistoryListInPlace(buildDashboardViewModel(), state, viewHandlers);
+    },
+
+    onChangeStudioFormat: function (format) {
+      if (format === 'cards' || format === 'cram') state.studioOutputFormat = format;
+      else state.studioOutputFormat = 'test';
+      render();
+    },
+
+    onExitFocusMode: function () {
+      flushAllDrafts();
+      stopSpeakingNow();
+      abortActiveRequest();
+      state.busyMessage = '';
+      state.errorBanner = null;
+      state.notesDrawerOpen = false;
+      state.studyPopoverOpen = false;
+      var target = app.Storage.normalizeRoute(state.focusReturnView || 'home');
+      state.view = app.Storage.isFocusView(target) ? 'home' : target;
+      render();
+    },
+
+    onToggleBookmark: function (qid) {
+      if (!qid) return;
+      if (state.bookmarks[qid]) delete state.bookmarks[qid];
+      else state.bookmarks[qid] = true;
+      persistActiveSession();
+      render();
+    },
+
+    onSkipQuestion: function () {
+      if (!state.exam || state.currentIndex >= state.exam.questions.length - 1) return;
+      viewHandlers.onSelectQuestion(state.currentIndex + 1);
+    },
+
+    onToggleStudyPopover: function () {
+      state.studyPopoverOpen = !state.studyPopoverOpen;
+      render();
+    },
+
+    onPrevFlashcard: function () {
+      if (state.view !== 'flashcards' || !Array.isArray(state.flashcards.queue) || state.flashcards.queue.length <= 1) return;
+      stopSpeakingNow();
+      state.flashcards.queue = app.Storage.rotateFlashcardQueue(state.flashcards.queue, -1);
+      state.flashcards.flipped = false;
+      render();
+    },
+
+    onNextFlashcard: function () {
+      if (state.view !== 'flashcards' || !Array.isArray(state.flashcards.queue) || state.flashcards.queue.length <= 1) return;
+      stopSpeakingNow();
+      state.flashcards.queue = app.Storage.rotateFlashcardQueue(state.flashcards.queue, 1);
+      state.flashcards.flipped = false;
+      render();
+    },
+
+    onChangeResultsFilter: function (filter) {
+      if (filter === 'missed' || filter === 'bookmarked') state.resultsFilter = filter;
+      else state.resultsFilter = 'all';
+      render();
     },
 
     onOpenConnectAI: function (triggerEl) {
@@ -1096,6 +1309,7 @@
     onDeleteStudySet: function (setId) {
       app.Storage.deleteStudySet(setId);
       if (state.activeSetId === setId) state.activeSetId = null;
+      if (state.librarySelectedSetId === setId) state.librarySelectedSetId = null;
       render();
     },
 
@@ -1212,6 +1426,9 @@
       state.exam = saved.exam;
       state.answers = saved.answers || {};
       state.grades = saved.grades || {};
+      state.bookmarks = saved.bookmarks || {};
+      state.resultsFilter = 'all';
+      state.studyPopoverOpen = false;
       state.gradingErrors = {};
       state.currentIndex = saved.currentIndex || 0;
       state.pastPrompts = saved.pastPrompts || [];
@@ -1251,6 +1468,7 @@
       stopSpeakingNow();
       flushSessionSave();
       state.currentIndex = idx;
+      state.studyPopoverOpen = false;
       state.justGradedQuestionId = null;
       state.errorBanner = null;
       persistActiveSession();
@@ -1331,6 +1549,8 @@
       state.exam = found.exam;
       state.answers = found.answers || {};
       state.grades = found.grades || {};
+      state.bookmarks = found.bookmarks || {};
+      state.resultsFilter = 'all';
       state.gradingErrors = {};
       state.pastPrompts = found.pastPrompts || [];
       state.isReDrill = Boolean(found.isReDrill);
@@ -1465,6 +1685,9 @@
             state.exam = restoredSession.exam;
             state.answers = restoredSession.answers || {};
             state.grades = restoredSession.grades || {};
+            state.bookmarks = restoredSession.bookmarks || {};
+            state.resultsFilter = 'all';
+            state.studyPopoverOpen = false;
             state.gradingErrors = {};
             state.currentIndex = restoredSession.currentIndex || 0;
             state.pastPrompts = restoredSession.pastPrompts || [];
@@ -1533,6 +1756,12 @@
       (tag === 'INPUT' && inputType !== 'radio' && inputType !== 'checkbox' && inputType !== 'button' && inputType !== 'submit' && inputType !== 'reset' && inputType !== 'range');
 
     if (state.view === 'study' && state.exam && !state.busyMessage) {
+      if (e.key === 'Escape' && state.studyPopoverOpen) {
+        e.preventDefault();
+        state.studyPopoverOpen = false;
+        render();
+        return;
+      }
       var q = state.exam.questions[state.currentIndex];
       if (!q) return;
       var isExamMode = state.config && state.config.studyMode === 'exam';
@@ -1622,6 +1851,16 @@
         e.preventDefault();
         var rating = Number(e.key) - 1;
         viewHandlers.onRateFlashcard(state.flashcards.setId, state.flashcards.queue[0].id, rating);
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        viewHandlers.onPrevFlashcard();
+        return;
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        viewHandlers.onNextFlashcard();
       }
     }
   }
@@ -1758,7 +1997,22 @@
 
     if (hasPendingCallback) {
       state.authBanner = { type: 'busy', message: t('ai.authExchanging') };
+    } else if (window.location.hash) {
+      var hashRoute = app.Storage.resolveRouteFromHash(window.location.hash);
+      if (hashRoute && !app.Storage.isFocusView(hashRoute.view)) {
+        state.view = hashRoute.view;
+        if (hashRoute.progressTab) state.progressTab = hashRoute.progressTab;
+      }
     }
+
+    window.addEventListener('hashchange', function () {
+      var nextRoute = app.Storage.resolveRouteFromHash(window.location.hash);
+      if (nextRoute && !app.Storage.isFocusView(nextRoute.view)) {
+        if (nextRoute.progressTab) state.progressTab = nextRoute.progressTab;
+        state.view = nextRoute.view;
+        render();
+      }
+    });
 
     render();
 

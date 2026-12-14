@@ -20,7 +20,8 @@
   var INTERACTIVE_SELECTOR = [
     '.btn-primary',
     '.btn-secondary',
-    '.quick-card',
+    '.library-card',
+    '.chip-action',
     '.activity-card',
     '.history-item-card',
     '.create-add-btn',
@@ -37,6 +38,13 @@
     '.goal-step-btn',
     '.seg-pill-label',
     '.diff-pill-label',
+    '.studio-seg-btn',
+    '.progress-tab-btn',
+    '.focus-exit-btn',
+    '.focus-progress-btn',
+    '.focus-theme-btn',
+    '.q-bookmark-btn',
+    '.ai-tier2-toggle',
     '.btn-ghost'
   ].join(',');
 
